@@ -46,6 +46,8 @@
     "dev": "tsx apps/cli/src/cli.ts",
     "build": "vp pack",
     "test": "vp test run",
+    "test:live": "cross-env LOCALTREE_TEST_LIVE=1 LOCALTREE_TEST_RUNNERS=1 LOCALTREE_TEST_CLI=dist/cli.js vp test run live.test.ts",
+    "test:proxy": "cross-env LOCALTREE_TEST_LIVE=1 LOCALTREE_TEST_CLI=dist/cli.js vp test run tests/proxy-live.test.ts",
     "typecheck": "vp check --no-fmt --no-lint",
     "lint": "vp lint",
     "fix": "vp check --fix",

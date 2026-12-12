@@ -1,0 +1,99 @@
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - &setup-node
+        uses: actions/setup-node@v7
+        id: node
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - &vite-cache
+        name: Cache Vite+ tasks
+        uses: actions/cache@v6
+        with:
+          path: node_modules/.vite/task-cache
+          # setup-node's key includes the OS, architecture, package manager, and lockfile hash.
+          key: >-
+            vite-task-${{ steps.node.outputs.cache-primary-key }}-${{
+            steps.node.outputs.node-version }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys:
+            vite-task-${{ steps.node.outputs.cache-primary-key }}-${{
+            steps.node.outputs.node-version }}-
+      - run: pnpm exec vp run --cache check
+      - run: pnpm exec vp run --cache ci:platform
+      - name: Test Compose, Portless routing, and environment runners
+        run: >-
+          pnpm exec vp run ci:exec --package=portless@0.18.1 --package=vite@8.4.2
+          --package=varlock@1.26.0 --package=@dotenvx/dotenvx@2.38.2 --package=bun@1.4.5 -- pnpm
+          test:live
+
+  # The live Compose tests require Linux containers.
+  macos:
+    name: test (macos-latest)
+    runs-on: ${{ vars.CI_RUNNER == 'groundbox' && 'groundbox-macos-6vcpu' || 'macos-latest' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - *setup-node
+      - run: pnpm install --frozen-lockfile
+      - *vite-cache
+      - run: pnpm exec vp run --cache ci:platform
+
+  windows:
+    name: test (windows-latest, shard ${{ matrix.shard }})
+    # Each test file can run several process trees and PowerShell probes in parallel.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/2, 2/2]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - *setup-node
+      # Run vp test in the runner's native environment. Windows process probes time out
+      # inside the cached task. Save the build only after both test steps succeed.
+      - name: Reuse a verified Windows build
+        id: verified
+        uses: actions/cache@v6
+        with:
+          path: dist
+          key: >-
+            verified-${{ matrix.shard }}-${{ steps.node.outputs.cache-primary-key }}-${{
+            steps.node.outputs.node-version }}-${{
+              hashFiles('apps/*/src/**', 'packages/*/src/**', 'tests/**', 'scripts/**', 'package.json',
+              'apps/*/package.json', 'packages/*/package.json', 'pnpm-workspace.yaml', 'tsconfig.json',
+              'vite.config.ts', '.github/workflows/check.yml') }}
+      - if: steps.verified.outputs.cache-hit != 'true'
+        run: pnpm install --frozen-lockfile
+      - if: steps.verified.outputs.cache-hit != 'true'
+        run: pnpm build
+      - name: Test cold Portless startup and shutdown on Windows
+        if: matrix.shard == '1/2' && steps.verified.outputs.cache-hit != 'true'
+        run: |
+          $tools = Join-Path $env:RUNNER_TEMP "portless"
+          npm install --prefix $tools --no-audit --no-fund portless@0.18.1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:PATH = "$tools\node_modules\.bin;$env:PATH"
+          pnpm test:proxy
+      - if: steps.verified.outputs.cache-hit != 'true'
+        run: pnpm test --no-file-parallelism --shard=${{ matrix.shard }}
+        env:
+          LOCALTREE_TEST_CLI: dist/cli.js
