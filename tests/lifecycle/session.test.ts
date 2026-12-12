@@ -3,8 +3,9 @@ import { readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { Schema } from "effect";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
+import { Api } from "@tests/api/fixture";
 import { writeExecutable } from "@tests/helpers";
 import { createFixture, launch, stopOwner, waitUntil } from "@tests/lifecycle/fixture";
 import { inspectStatus } from "@tests/lifecycle/status";
@@ -34,30 +35,29 @@ describe("lifecycle", () => {
       console.log(JSON.stringify({routes}));
     `,
     );
-    const owner = launch(f.root, f.env, ["start"]);
-    await waitUntil(
-      async () =>
-        (await f.store.read())?.status === "running" && (await readdir(f.root)).includes("app.pid"),
-      owner.output,
-    );
-    await rm(path.join(f.root, "package.json"));
-    const empty = await inspectStatus(f.root, f.env);
-    expect(empty.code, empty.output).toBe(0);
-    expect(empty.output).toContain("No application URLs");
-    expect(empty.output).not.toContain("https://");
-    await writeFile(path.join(f.root, "published"), "");
-    const info = await inspectStatus(f.root, { ...f.env, PORTLESS_STATE_DIR: "wrong" });
-    expect(info.code, info.output).toBe(0);
-    expect(info.output).toContain("https://project.web.test:8443");
-    expect(info.output).toContain("https://project.api.test:8443");
-    expect(info.output.match(/https:\/\//gu)).toHaveLength(2);
-    expect(info.output).not.toContain("portless list");
-    const listed = await launch(f.bin, f.env, ["list"]).done;
-    expect(listed.code, listed.output).toBe(0);
-    expect(listed.output).toContain("https://project.web.test:8443");
-    expect(listed.output).toContain("https://project.api.test:8443");
-    expect(listed.output).not.toMatch(/project\.(?:foreign|alias)/u);
-    await expect(stopOwner(f.store, owner)).resolves.toMatchObject({ code: 143 });
+    vi.stubEnv("LOCALTREE_STATE_DIR", f.state);
+    // Wait for the worker's startup acknowledgement before checking the app's own readiness.
+    await new Api.Localtree(f.root).run(async () => {
+      await waitUntil(async () => (await readdir(f.root)).includes("app.pid"));
+      await rm(path.join(f.root, "package.json"));
+      const empty = await inspectStatus(f.root, f.env);
+      expect(empty.code, empty.output).toBe(0);
+      expect(empty.output).toContain("No application URLs");
+      expect(empty.output).not.toContain("https://");
+      await writeFile(path.join(f.root, "published"), "");
+      const info = await inspectStatus(f.root, { ...f.env, PORTLESS_STATE_DIR: "wrong" });
+      expect(info.code, info.output).toBe(0);
+      expect(info.output).toContain("https://project.web.test:8443");
+      expect(info.output).toContain("https://project.api.test:8443");
+      expect(info.output.match(/https:\/\//gu)).toHaveLength(2);
+      expect(info.output).not.toContain("portless list");
+      const listed = await launch(f.bin, f.env, ["list"]).done;
+      expect(listed.code, listed.output).toBe(0);
+      expect(listed.output).toContain("https://project.web.test:8443");
+      expect(listed.output).toContain("https://project.api.test:8443");
+      expect(listed.output).not.toMatch(/project\.(?:foreign|alias)/u);
+    });
+    await expect(f.store.read()).resolves.toBeUndefined();
   }, 25_000);
 
   it("starts, rejects duplicates, reuses exact values for exec, and reports status", async () => {

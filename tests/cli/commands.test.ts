@@ -94,9 +94,9 @@ describe("cli", () => {
       name: "project",
       profiles: { preview: { run: command } },
     });
-    const result = await invoke(["doctor", "preview"], root);
+    const result = await terminal(["doctor", "preview"], root);
     expect(result.exitCode, result.stderr).toBe(0);
-    const view = stripVTControlCharacters((await terminal(["doctor", "preview"], root)).stdout);
+    const view = stripVTControlCharacters(result.stdout);
     expect(view).toContain("Node.js");
     expect(view).toContain("Profile Preview");
     expect(await readdir(root)).not.toContain("ran");
