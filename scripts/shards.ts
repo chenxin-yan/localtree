@@ -21,6 +21,9 @@ const Seconds = new Map([
   ["lifecycle/ownership", 9],
   ["lifecycle/shutdown", 9],
   ["services/scripts", 8],
+  ["process", 4],
+  ["session", 3],
+  ["config", 2],
 ]);
 
 function duration(file: TestSpecification) {
@@ -32,6 +35,11 @@ function duration(file: TestSpecification) {
 }
 
 export class BalancedSequencer extends BaseSequencer {
+  override async sort(files: Array<TestSpecification>) {
+    // shard() already put the longest suites first. Keep both workers busy from the start.
+    return this.ctx.config.shard ? files : super.sort(files);
+  }
+
   override async shard(files: Array<TestSpecification>) {
     const shard = this.ctx.config.shard;
     if (!shard) {

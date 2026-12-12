@@ -95,11 +95,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/7, 2/7, 3/7, 4/7, 5/7, 6/7, 7/7, proxy]
+        shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8, proxy]
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      # The Windows jobs need one commit. Avoid recursive submodule probes on each runner.
+      - name: Check out the triggering commit
+        shell: cmd
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          git init --quiet --template= && git -c credential.helper= -c "credential.helper=!gh auth
+          git-credential" fetch --no-tags --depth=1 "%GITHUB_SERVER_URL%/%GITHUB_REPOSITORY%.git"
+          "%GITHUB_SHA%" && git checkout --quiet --detach "%GITHUB_SHA%"
       # Use the hosted tool cache directly to avoid starting npm and Yarn for version probes.
       - name: Find preinstalled Node.js 24
         id: installed
@@ -131,10 +139,12 @@ jobs:
               hashFiles('apps/*/src/**', 'packages/*/src/**', 'tests/**', 'scripts/**', 'package.json',
               'apps/*/package.json', 'packages/*/package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', 'tsconfig.json',
               'vite.config.ts', '.github/workflows/check.yml') }}
-      # Restoring thousands of store files on Windows costs more than a frozen install.
+      # Share the pinned pnpm executable and store. Only the proxy job saves them.
       - if: steps.verified.outputs.cache-hit != 'true'
         uses: pnpm/setup@v3
         with:
+          cache: true
+          save-cache: ${{ matrix.shard == 'proxy' }}
           require-lockfile: true
       - if: steps.verified.outputs.cache-hit != 'true'
         shell: cmd
