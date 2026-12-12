@@ -1,0 +1,180 @@
+<picture>
+  <source type="image/svg+xml" srcset="./assets/icon.svg">
+  <img src="./assets/icon.png" width="80" height="80" alt="">
+</picture>
+
+# Localtree
+
+Run Git worktrees side by side with isolated URLs, ports, and Docker Compose services.
+
+## Installation
+
+Localtree requires Node.js 24+ and Git 2.31+ on macOS, Linux, or Windows. HTTP routing and Docker
+Compose require [Portless](https://portless.sh) 0.18.1+. For containers, install Docker with
+Compose.
+
+### For Agents
+
+Paste this into your coding agent.
+
+```md
+# Set Up Localtree
+
+1. Check for Node.js 24+ and Git 2.31+. Reuse existing Localtree and Portless 0.18.1+ installs. Add
+   missing tools as dev dependencies with the project’s package manager.
+2. For project installs, use the package manager’s runner (e.g. `npx localtree`). Follow
+   `localtree skills get setup`. Preserve existing scripts and settings.
+3. Resolve any `localtree doctor` failures. Verify the apps and report their URLs or any blockers.
+4. Add **Local Development** to `AGENTS.md` or `CLAUDE.md`. Include the project’s commands to start
+   apps, find URLs, and discover guides with `localtree skills`.
+```
+
+### Manual Installation
+
+| Scope   | Install                                     | Run                   |
+| ------- | ------------------------------------------- | --------------------- |
+| Project | `npm install --save-dev localtree portless` | `npx localtree start` |
+| Global  | `npm install --global localtree portless`   | `localtree start`     |
+
+For project installs, prefix the commands below with `npx` or `pnpm exec`. For HTTPS,
+[trust the Portless certificate](https://portless.sh).
+
+## Get Started
+
+Run these commands in a Git worktree. Skip `init` if Localtree is already configured.
+
+```sh
+localtree init
+localtree doctor
+localtree start
+```
+
+`init` suggests settings for `localtree.json` and asks before saving. For one app with a `dev`
+script, adding `"localtree": { "name": "studio" }` to `package.json` is enough.
+
+Open the URL printed by `start`. Press Ctrl+C to stop.
+
+## Web and API
+
+Keep both `dev` scripts. In `localtree.json`, mark the web app as primary and pass each app the
+other’s URL. Use your project’s environment variable names.
+
+```json
+{
+  "name": "studio",
+  "services": {
+    "web": {
+      "path": "apps/web",
+      "primary": true,
+      "env": { "VITE_API_URL": "${api.url}" }
+    },
+    "api": {
+      "path": "apps/api",
+      "env": { "CORS_ORIGIN": "${web.url}" }
+    }
+  },
+  "profiles": {
+    "preview": {
+      "services": {
+        "web": { "build": "pnpm build", "run": "pnpm preview" }
+      }
+    }
+  }
+}
+```
+
+| Checkout        | Web                                 | API                                     |
+| --------------- | ----------------------------------- | --------------------------------------- |
+| Main            | `https://studio.localhost`          | `https://api.studio.localhost`          |
+| Linked worktree | `https://studio-0bc70680.localhost` | `https://api.studio-0bc70680.localhost` |
+
+Portless assigns ports automatically for frameworks like Vite. Custom servers must listen on `PORT`.
+
+## Package Scripts
+
+While the session runs, open another terminal in the same worktree.
+
+```sh
+localtree run api migrate
+localtree run web test
+localtree run web test -- --watch
+```
+
+With one service, use `localtree run migrate`. Localtree uses the service’s directory, package
+manager, and active environment. Keep
+[environment loaders](docs/configuration.md#environment-runners) in your scripts.
+
+## Profiles
+
+Stop the development session before running `localtree start preview`. The example builds the web
+app with the current API URL and keeps the API in development mode.
+
+Each worktree runs one [profile](docs/configuration.md#profiles) at a time. Profiles inherit base
+settings and can override commands, services, and environment variables.
+
+## Docker Compose
+
+For a container-only project, use `{ "name": "studio", "compose": {} }` in `localtree.json`.
+
+Here, `"api": "."` runs the worktree root’s `dev` script. The API connects to Postgres in Docker.
+
+```json
+{
+  "name": "studio",
+  "compose": {},
+  "services": { "api": "." },
+  "env": { "PGHOST": "${postgres.host}", "PGPORT": "${postgres.port}" }
+}
+```
+
+If `postgres` declares one TCP port, Localtree assigns each worktree a separate loopback port. Your
+[Compose files](docs/docker-compose.md) stay unchanged.
+
+## Commands
+
+| Command                            | Description                                                   |
+| ---------------------------------- | ------------------------------------------------------------- |
+| `localtree init`                   | Suggest settings. Use `--json` to preview or `--yes` to save. |
+| `localtree doctor [profile]`       | Check dependencies, configuration, and session health.        |
+| `localtree start [profile]`        | Start this worktree’s session.                                |
+| `localtree stop`                   | Stop the session or finish cleanup after a crash.             |
+| `localtree status`                 | Show this worktree’s session and URLs.                        |
+| `localtree list`                   | List sessions and URLs across worktrees.                      |
+| `localtree stop --all`             | Stop your sessions across all projects.                       |
+| `localtree prune`                  | Retry cleanup for stale sessions only.                        |
+| `localtree run [service] <script>` | Run a package script in the service’s environment.            |
+| `localtree exec <command...>`      | Run any command in the session’s environment.                 |
+| `localtree skills`                 | List built-in agent guides.                                   |
+
+`list`, `stop --all`, and `prune` work from any directory. Review
+[your sessions](docs/sessions.md#sessions-across-projects) with `localtree list` before stopping all
+projects.
+
+Use `localtree start --verbose` for full Portless, Compose, build, and shutdown hook output.
+
+`localtree doctor` flags fixed ports and conflicting environment variables without starting
+services. It exits with code `1` if a required check fails.
+
+## Agent Skills
+
+The guides ship with the installed CLI and work offline. Add this block to `AGENTS.md` or
+`CLAUDE.md`.
+
+```md
+## Local Development
+
+Run `localtree status` to find the session and URLs. Reuse a matching session. If idle, run
+`localtree start` in a separate terminal. Use `localtree stop` only for sessions you started.
+
+Run `localtree skills` to list guides for the installed version. Start with
+`localtree skills get core` for commands and troubleshooting.
+```
+
+## Documentation
+
+- [Configuration](docs/configuration.md)
+- [Docker Compose](docs/docker-compose.md)
+- [Sessions and Recovery](docs/sessions.md)
+- [TypeScript API](docs/api.md)
+
+[Contributing](CONTRIBUTING.md) · [MIT License](LICENSE)
