@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024">
+  <defs>
+    <clipPath id="a">
+      <path d="M406.99 0h210.02c131.22 0 196.83 0 248.146 22.622a266.24 266.24 0 0 1 136.222 136.222C1024 210.159 1024 275.77 1024 406.99v210.02c0 131.22 0 196.83-22.622 248.146a266.24 266.24 0 0 1-136.222 136.222C813.841 1024 748.23 1024 617.01 1024H406.99c-131.22 0-196.83 0-248.146-22.622A266.24 266.24 0 0 1 22.622 865.156C0 813.841 0 748.23 0 617.01V406.99c0-131.22 0-196.83 22.622-248.146A266.24 266.24 0 0 1 158.844 22.622C210.159 0 275.77 0 406.99 0"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#a)">
+    <svg width="1024" height="1024" viewBox="0 0 1024 1024">
+      <defs>
+        <linearGradient id="b" x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0" stop-color="#252526"/>
+          <stop offset="1" stop-color="#111112"/>
+        </linearGradient>
+      </defs>
+      <path fill="url(#b)" d="M0 0h1024v1024H0z"/>
+    </svg>
+    <svg width="1024" height="1024" fill="currentColor" color="#f4f8f6" transform="translate(222.72 222.72)scale(.565)" viewBox="0 0 64 64">
+      <path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="9" d="M8 8v48h48M8 41c0-14 26-6 26-24v-4"/>
+      <circle cx="8" cy="8" r="8"/>
+      <circle cx="56" cy="56" r="8"/>
+      <circle cx="34" cy="12" r="8" fill="#14bd83"/>
+    </svg>
+  </g>
+</svg>

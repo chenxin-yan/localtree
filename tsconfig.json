@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "target": "ES2024",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "outDir": "dist",
+    "paths": {
+      "@tests/*": ["./tests/*"]
+    },
+    "lib": ["ES2024", "ESNext.Array", "ESNext.Disposable", "ESNext.Error"],
+    "types": ["node"]
+  },
+  "include": ["apps/*/src", "packages/*/src", "tests", "vite.config.ts"]
+}

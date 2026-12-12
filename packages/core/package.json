@@ -1,0 +1,16 @@
+{
+  "name": "@localtree/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@localtree/support": "workspace:*",
+    "c12": "4.0.0-rc.2",
+    "effect": "^4.2.1",
+    "proper-lockfile": "^4.1.2"
+  }
+}

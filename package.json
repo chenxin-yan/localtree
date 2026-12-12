@@ -1,0 +1,87 @@
+{
+  "name": "localtree",
+  "version": "0.1.0",
+  "description": "Run Git worktrees side by side with isolated URLs, ports, and Docker Compose services.",
+  "keywords": [
+    "cli",
+    "development",
+    "docker-compose",
+    "environment",
+    "git-worktree",
+    "localtree",
+    "portless"
+  ],
+  "homepage": "https://github.com/gerardsoftware/localtree#readme",
+  "bugs": {
+    "url": "https://github.com/gerardsoftware/localtree/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gerardsoftware/localtree.git"
+  },
+  "bin": {
+    "localtree": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "type": "module",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./effect": {
+      "types": "./dist/effect.d.ts",
+      "default": "./dist/effect.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "dev": "tsx apps/cli/src/cli.ts",
+    "build": "vp pack",
+    "test": "vp test run",
+    "typecheck": "vp check --no-fmt --no-lint",
+    "lint": "vp lint",
+    "fix": "vp check --fix",
+    "format": "vp fmt",
+    "prepack": "pnpm build",
+    "check": "vp check",
+    "prepare": "vp config --no-agent",
+    "lint:fix": "vp lint --fix",
+    "format:check": "vp fmt --check"
+  },
+  "devDependencies": {
+    "@cloudflare/oxlint-config": "^0.2.0",
+    "@localtree/cli": "workspace:*",
+    "@localtree/core": "workspace:*",
+    "@localtree/support": "workspace:*",
+    "@types/cross-spawn": "^6.0.6",
+    "@types/node": "^26.6.6",
+    "@types/proper-lockfile": "^4.1.4",
+    "cross-env": "^10.1.0",
+    "effect": "^4.2.1",
+    "execa": "^10.2.1",
+    "get-port": "^7.2.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite-plus": "1.10.0"
+  },
+  "peerDependencies": {
+    "effect": "^4.2.1"
+  },
+  "peerDependenciesMeta": {
+    "effect": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@12.16.1"
+}

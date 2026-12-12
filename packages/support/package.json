@@ -1,0 +1,13 @@
+{
+  "name": "@localtree/support",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "cross-spawn": "7.1.2",
+    "effect": "^4.2.1"
+  }
+}

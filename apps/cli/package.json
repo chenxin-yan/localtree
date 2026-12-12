@@ -1,0 +1,17 @@
+{
+  "name": "@localtree/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@clack/prompts": "^1.8.1",
+    "@crustjs/core": "^0.5.6",
+    "@crustjs/extensions": "^0.5.6",
+    "@localtree/core": "workspace:*",
+    "@localtree/support": "workspace:*",
+    "effect": "^4.2.1"
+  }
+}

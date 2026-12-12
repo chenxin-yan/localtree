@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.crust/
+coverage/
+*.log
+
+.agents/skills/*
+!.agents/skills/writing-changesets/
+.claude/skills/
+skills-lock.json
