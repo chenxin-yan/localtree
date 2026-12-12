@@ -1,0 +1,171 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+
+import { execa } from "execa";
+import { describe, expect, it } from "vite-plus/test";
+
+import { inherit } from "@localtree/support/process/env";
+import { Identity } from "@localtree/support/process/identity";
+import { run } from "@localtree/support/process/run";
+import { createTempDir } from "@tests/helpers";
+
+describe("process", () => {
+  it.skipIf(process.platform === "win32")(
+    "uses creation time rather than PID alone in the macOS identity path",
+    async () => {
+      const { stdout } = await execa(process.execPath, [
+        "--import",
+        "tsx",
+        "--input-type=module",
+        "-e",
+        `
+      Object.defineProperty(process, "platform", { value: "darwin" });
+      const { Identity } = await import("./packages/support/src/process/identity.ts");
+      const identity = await Identity.get(process.pid);
+      console.log(JSON.stringify({
+        hasToken: Boolean(identity.startToken),
+        matchesSelf: await Identity.matches(identity),
+        matchesStale: await Identity.matches({ ...identity, startToken: "old-process" }),
+      }));
+    `,
+      ]);
+
+      expect(JSON.parse(stdout)).toStrictEqual({
+        hasToken: true,
+        matchesSelf: true,
+        matchesStale: false,
+      });
+    },
+  );
+
+  it("refuses to identify a live process from a PID alone", async () => {
+    await expect(Identity.matches({ pid: process.pid })).rejects.toThrow("verify");
+  });
+
+  it.skipIf(process.platform !== "linux")(
+    "recovers a managed process group after its leader has disappeared",
+    async () => {
+      const root = await createTempDir();
+      const groupToken = randomUUID();
+
+      const leader = spawn("/bin/sh", ["-c", "sleep 120 & echo $! > child.pid; wait"], {
+        cwd: root,
+        detached: true,
+        env: { ...process.env, LOCALTREE_PROCESS_TOKEN: groupToken },
+        stdio: "ignore",
+      });
+
+      assert.notEqual(leader.pid, 0);
+      assert.ok(leader.pid !== undefined);
+      const { pid } = leader;
+
+      try {
+        await expect
+          .poll(async () => await readFile(path.join(root, "child.pid"), "utf8"))
+          .toMatch(/^\d+/u);
+        const descendant = Number(await readFile(path.join(root, "child.pid"), "utf8"));
+        const identity = { ...(await Identity.get(pid)), groupToken };
+        const exited = once(leader, "exit");
+        leader.kill("SIGKILL");
+        await exited;
+        await Identity.stop(identity);
+        await expect
+          .poll(async () => {
+            const current = await Identity.get(descendant);
+
+            return current.startToken;
+          })
+          .toBeUndefined();
+      } finally {
+        try {
+          process.kill(-pid, "SIGKILL");
+        } catch {
+          /* already reaped */
+        }
+      }
+    },
+    10_000,
+  );
+
+  it.each([
+    'process.stdout.write("x".repeat(2*1024*1024))',
+    'process.stdout.write("€".repeat(400000))',
+    'process.stdout.write("€".repeat(200000)); process.stderr.write("€".repeat(200000))',
+  ])("bounds captured stdout and stderr in bytes: %s", async (script) => {
+    await expect(
+      run([process.execPath, "-e", script], {
+        cwd: await createTempDir(),
+        env: inherit(),
+        shouldCapture: true,
+      }),
+    ).rejects.toThrow("1 MiB");
+  });
+
+  it("preserves multibyte output exactly at the capture limit", async () => {
+    const result = await run(
+      [process.execPath, "-e", 'process.stdout.write("€".repeat(349525) + "x")'],
+      { cwd: await createTempDir(), env: inherit(), shouldCapture: true },
+    );
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toBe(`${"€".repeat(349_525)}x`);
+    expect(result.stderr).toBe("");
+  });
+
+  it("terminates descendants that retain stdout after the root exits", async () => {
+    const cwd = await createTempDir();
+    const output: Array<string> = [];
+    const before = Date.now();
+
+    const script = `
+const child = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], {
+  stdio: "inherit",
+});
+require("node:fs").writeFileSync("child.pid", String(child.pid));
+child.unref();
+process.stdout.write("done");
+process.exitCode = 4;
+`;
+
+    const result = await run([process.execPath, "-e", script], {
+      cwd,
+      env: inherit(),
+      onOutput: (chunk) => {
+        output.push(chunk);
+      },
+    });
+
+    expect(result.code).toBe(4);
+    expect(output.join("")).toBe("done");
+    expect(Date.now() - before).toBeLessThan(5000);
+    const pid = Number(await readFile(path.join(cwd, "child.pid"), "utf8"));
+    assert.ok(Number.isInteger(pid) && pid > 0);
+    await expect(Identity.get(pid)).resolves.toStrictEqual({ pid });
+  }, 7000);
+
+  it.skipIf(process.platform === "win32")(
+    "preserves exit codes from signal-terminated commands",
+    async () => {
+      const result = await run("kill -KILL $$", {
+        cwd: await createTempDir(),
+        env: inherit(),
+      });
+
+      expect(result.code).toBe(137);
+    },
+  );
+
+  it("reports missing executables and does not start aborted commands", async () => {
+    const options = { cwd: await createTempDir(), env: inherit() };
+    await expect(run(["does-not-exist-localtree-test"], options)).rejects.toThrow(
+      "Unable to execute",
+    );
+    await expect(run("echo never", { ...options, signal: AbortSignal.abort() })).rejects.toThrow(
+      "aborted",
+    );
+  });
+});
