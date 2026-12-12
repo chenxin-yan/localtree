@@ -1,0 +1,228 @@
+import { randomUUID } from "node:crypto";
+
+import { Effect, Semaphore } from "effect";
+
+import { Capture } from "@localtree/core/capture";
+import { Compose } from "@localtree/core/compose";
+import { Execution } from "@localtree/core/session/execution";
+import { decodeSession, SessionVersion } from "@localtree/core/session/schema";
+import type { Session } from "@localtree/core/session/schema";
+import type { Store } from "@localtree/core/session/store";
+import { variables } from "@localtree/core/workspace/env";
+import type { Workspace } from "@localtree/core/workspace/resolve";
+import { io } from "@localtree/support/io";
+import { inherit } from "@localtree/support/process/env";
+import { foreground } from "@localtree/support/process/foreground";
+import { Identity } from "@localtree/support/process/identity";
+import { Terminal } from "@localtree/support/ui";
+
+const ShutdownHookTimeoutMs = 30_000;
+const ComposeDownTimeoutMs = 120_000;
+const ComposeCheckTimeoutMs = 15_000;
+
+async function owner() {
+  const identity = await Identity.get(process.pid);
+
+  if (!identity.startToken) {
+    throw new Error("Cannot establish the session owner's process identity");
+  }
+
+  return { pid: identity.pid, startToken: identity.startToken };
+}
+
+/** The journal retains failed steps for the next cleanup attempt. */
+export function cleanupFailure(errors: Array<Error>, heading = "Cleanup failed"): AggregateError {
+  const message = [heading, ...errors.map((error) => error.message)].join("\n");
+  const failure = new AggregateError(errors, message);
+  failure.name = "CleanupError";
+
+  return failure;
+}
+
+// The caller holds the workspace lock throughout every journal transition.
+export class Journal {
+  private state: Session;
+  private readonly store: Store;
+  private readonly writes = Semaphore.makeUnsafe(1);
+
+  constructor(state: Session, store: Store) {
+    this.state = state;
+    this.store = store;
+  }
+
+  get id(): string {
+    return this.state.id;
+  }
+
+  static async create(workspace: Workspace, store: Store, profile?: string): Promise<Journal> {
+    const { pid, startToken } = await owner();
+
+    const session: Session = {
+      env: variables(workspace),
+      id: randomUUID(),
+      ownerStartToken: startToken,
+      pid,
+      processes: [],
+      profile,
+      root: workspace.root,
+      startedAt: new Date().toISOString(),
+      status: "starting",
+      version: SessionVersion,
+      workspace: workspace.name,
+    };
+
+    await store.write(session);
+
+    return new Journal(session, store);
+  }
+
+  /** Applies one state transition. Writes are serialized so none is lost. */
+  private commit(update: (state: Session) => Session) {
+    return this.writes.withPermits(1)(
+      io(async () => {
+        const next = decodeSession(update(this.state));
+        await this.store.write(next);
+        this.state = next;
+      }),
+    );
+  }
+
+  prepare(env: Record<string, string>, shutdown?: string, compose?: Session["compose"]) {
+    return this.commit((state) => ({ ...state, compose, env, shutdown }));
+  }
+
+  // The process runner awaits these callbacks before reporting readiness or completion.
+  readonly record = async (pid: number, groupToken: string): Promise<void> => {
+    const identity = await Identity.get(pid);
+    await Effect.runPromise(
+      this.commit((state) => ({
+        ...state,
+        processes: [...state.processes, { ...identity, groupToken }],
+      })),
+    );
+  };
+
+  readonly release = (groupToken: string) =>
+    Effect.runPromise(
+      this.commit((state) => ({
+        ...state,
+        processes: state.processes.filter((entry) => entry.groupToken !== groupToken),
+      })),
+    );
+
+  activate(
+    signal: AbortSignal,
+    details: Pick<Session, "services" | "infrastructure" | "packages">,
+  ) {
+    return this.commit((state) => {
+      signal.throwIfAborted();
+      return { ...state, ...details, status: "running" };
+    });
+  }
+
+  /** Failed steps stay in the journal for the next cleanup attempt. */
+  readonly cleanup = Effect.fn("Journal.cleanup")({ self: this }, function* () {
+    const ui = yield* Terminal;
+    const errors: Array<Error> = [];
+    const attempt = (step: Effect.Effect<void, Error>) =>
+      Effect.match(step, {
+        onFailure(error) {
+          errors.push(error);
+          return false;
+        },
+        onSuccess: () => true,
+      });
+
+    const claimed = yield* attempt(
+      io(owner).pipe(
+        Effect.flatMap(({ pid, startToken }) =>
+          this.commit((state) => ({
+            ...state,
+            ownerStartToken: startToken,
+            pid,
+            status: "stopping",
+          })),
+        ),
+      ),
+    );
+    if (!claimed) {
+      return yield* Effect.fail(cleanupFailure(errors));
+    }
+
+    yield* Effect.forEach(
+      this.state.processes,
+      (tracked) =>
+        attempt(
+          io(() => Identity.stop(tracked)).pipe(
+            Effect.andThen(
+              this.commit((state) => ({
+                ...state,
+                processes: state.processes.filter((entry) => entry.pid !== tracked.pid),
+              })),
+            ),
+          ),
+        ),
+      { concurrency: "unbounded", discard: true },
+    );
+
+    if (this.state.processes.length) {
+      return yield* Effect.fail(cleanupFailure(errors));
+    }
+
+    // Recovery can run in a different process. Restore the session's environment over its own.
+    const options = { cwd: this.state.root, env: { ...inherit(), ...this.state.env } };
+    const { shutdown, compose } = this.state;
+    if (shutdown) {
+      const execution = new Execution(this, AbortSignal.timeout(ShutdownHookTimeoutMs));
+      yield* attempt(
+        io(() =>
+          foreground(shutdown, {
+            ...options,
+            execute: execution.run,
+            progress: "Running Shutdown Hook",
+            ui,
+          }),
+        ).pipe(
+          Effect.flatMap((code) =>
+            code
+              ? Effect.fail(new Error(`Shutdown hook exited ${code}`))
+              : this.commit((state) => ({ ...state, shutdown: undefined })),
+          ),
+        ),
+      );
+    }
+
+    if (compose) {
+      const execution = new Execution(this, AbortSignal.timeout(ComposeDownTimeoutMs));
+      const down = io(() =>
+        foreground(["portless", ...Compose.args(compose, "down")], {
+          ...options,
+          execute: execution.run,
+          progress: "Stopping Containers",
+          ui,
+        }),
+      );
+      yield* attempt(
+        down.pipe(
+          Effect.flatMap((code) =>
+            code
+              ? Effect.fail(new Error(`Compose shutdown exited ${code}`))
+              : Compose.finish(compose, {
+                  ...options,
+                  signal: AbortSignal.timeout(ComposeCheckTimeoutMs),
+                }),
+          ),
+          Effect.provide(Capture.layer(execution.capture)),
+          Effect.andThen(this.commit((state) => ({ ...state, compose: undefined }))),
+        ),
+      );
+    }
+
+    if (!errors.length) {
+      yield* attempt(io(() => this.store.remove(this.state.id)));
+    }
+    if (errors.length) {
+      return yield* Effect.fail(cleanupFailure(errors));
+    }
+  });
+}
