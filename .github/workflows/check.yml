@@ -99,19 +99,24 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      # The Windows jobs need one commit. Avoid recursive submodule probes on each runner.
-      - name: Check out the triggering commit
-        shell: cmd
+      # Fetch the exact event SHA. Keep authentication local to the fetch to avoid
+      # launching a credential helper and walking submodules on every Windows runner.
+      - name: Check out the commit and locate Node.js 24
+        id: installed
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >-
-          git init --quiet --template= && git -c credential.helper= -c "credential.helper=!gh auth
-          git-credential" fetch --no-tags --depth=1 "%GITHUB_SERVER_URL%/%GITHUB_REPOSITORY%.git"
-          "%GITHUB_SHA%" && git checkout --quiet --detach "%GITHUB_SHA%"
-      # Use the hosted tool cache directly to avoid starting npm and Yarn for version probes.
-      - name: Find preinstalled Node.js 24
-        id: installed
         run: |
+          $credentials = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("x-access-token:$env:GH_TOKEN"))
+          $env:GH_TOKEN = $null
+          Write-Output "::add-mask::$credentials"
+          $env:FETCH_AUTH = "Authorization: Basic $credentials"
+          git init --quiet --template= &&
+            git --config-env=http.extraHeader=FETCH_AUTH fetch --no-tags --depth=1 "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY.git" $env:GITHUB_SHA
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:FETCH_AUTH = $null
+          git checkout --quiet --detach $env:GITHUB_SHA
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
           $node = Get-Item -ErrorAction SilentlyContinue "$env:RUNNER_TOOL_CACHE/node/24.*/x64/node.exe" |
             Sort-Object { [version]$_.Directory.Parent.Name } -Descending |
             Select-Object -First 1
