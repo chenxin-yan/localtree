@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { execa } from "execa";
-import { afterEach } from "vite-plus/test";
+import { onTestFinished } from "vite-plus/test";
 
 // Run the compiled CLI with the same Node loader as an installed package.
 export const Cli = path.resolve(process.env.LOCALTREE_TEST_CLI ?? "apps/cli/src/cli.ts");
@@ -18,20 +18,12 @@ export type FixtureValue =
   | Array<FixtureValue>
   | { [key: string]: FixtureValue | undefined };
 
-const temporary: Array<string> = [];
-
-afterEach(async () => {
-  await Promise.all(
-    temporary.splice(0).map(async (dir) => {
-      // Windows keeps a directory busy until processes using it have fully exited.
-      await rm(dir, { force: true, maxRetries: 20, recursive: true, retryDelay: 250 });
-    }),
-  );
-});
-
 export async function createTempDir(): Promise<string> {
   const directory = await mkdtemp(path.join(tmpdir(), "localtree-test-"));
-  temporary.push(directory);
+  // Windows can keep the directory busy until its child processes finish exiting.
+  onTestFinished(() =>
+    rm(directory, { force: true, maxRetries: 20, recursive: true, retryDelay: 250 }),
+  );
 
   return directory;
 }

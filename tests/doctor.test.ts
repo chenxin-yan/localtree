@@ -2,7 +2,7 @@ import { realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { Effect } from "effect";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { Capture } from "@localtree/core/capture";
 import { doctor } from "@localtree/core/doctor";
@@ -51,10 +51,6 @@ async function check(root: string, execute: Executor, profile?: string) {
 }
 
 describe("doctor", () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
   it("reports unsupported Git and missing Portless even outside a worktree", async () => {
     const result = await check(await createTempDir(), probes("2.30.9", ""));
     expect(result.code).toBe(1);

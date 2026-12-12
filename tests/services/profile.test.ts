@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
+import { packageScript } from "@localtree/core/session/script";
 import { writeConfig } from "@tests/helpers";
 import { fixture } from "@tests/services/fixture";
 
@@ -74,12 +75,11 @@ describe("service sessions", () => {
       expect((await run("exec", "node", "-p", "process.env.FRONTEND")).stdout).toBe(
         "https://studio.test:8443",
       );
-      const ambiguous = await run("run", "migrate");
-      expect(ambiguous.exitCode).toBe(1);
-      expect(ambiguous.stderr).toContain("web, backend, jobs");
-      const unknown = await run("run", "api", "migrate");
-      expect(unknown.exitCode).toBe(1);
-      expect(unknown.stderr).toContain('Unknown service "api"');
+      const session = await store.running();
+      await expect(packageScript(session, ["migrate"], [])).rejects.toThrow("web, backend, jobs");
+      await expect(packageScript(session, ["api", "migrate"], [])).rejects.toThrow(
+        'Unknown service "api"',
+      );
     } finally {
       await run("stop");
       await owner;

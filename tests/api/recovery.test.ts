@@ -180,35 +180,18 @@ console.log(JSON.stringify({ code: result.code, survived: true }));
     await expect(readFile(path.join(root, "stopped"), "utf8")).resolves.toBe("done\n");
   }, 25_000);
 
-  it("rejects exited when shutdown fails rather than reporting successful completion", async () => {
-    const { project } = await setup({ hooks: { shutdown: "exit 4" } });
-    const session = await project.start("exit 0");
+  it("rejects exited on shutdown failure and preserves cleanup details on restart", async () => {
+    const { project, store } = await setup({ hooks: { shutdown: "exit 4" }, run: "exit 0" });
+    const session = await project.start();
     await expect(session.exited).rejects.toThrow("Cleanup failed");
-  }, 25_000);
 
-  it("preserves stale cleanup details when a silent programmatic restart fails", async () => {
-    const f = await fixture(
-      `
-try { await localtree.run(); }
-catch (error) {
-  console.log(JSON.stringify({
-    message: error.message,
-    errors: error.errors?.map(failure => failure.message),
-  }));
-}
-`,
-      { hooks: { shutdown: "exit 4" }, run: "exit 0" },
-    );
-
-    await f.execute();
-    const retried = await f.execute();
-    const expectedMessage: unknown = expect.stringContaining("Stale session cleanup failed");
-    expect(JSON.parse(retried.stdout)).toMatchObject({
-      errors: ["Shutdown hook exited 4"],
-      message: expectedMessage,
+    // The worker reports the error over IPC just before exiting. Recovery needs a stale owner.
+    await expect.poll(() => store.active(), { timeout: 10_000 }).toBeUndefined();
+    await expect(project.run()).rejects.toMatchObject({
+      errors: [{ message: "Shutdown hook exited 4" }],
+      message: expect.stringContaining("Stale session cleanup failed"),
     });
-    const state = await f.store.read();
-    expect(state?.shutdown).toBe("exit 4");
+    await expect(store.read()).resolves.toMatchObject({ shutdown: "exit 4" });
   }, 25_000);
 
   it("cleans up when the embedding process exits without calling stop", async () => {

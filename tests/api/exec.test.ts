@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -8,6 +9,15 @@ import { Shutdown, fixture, setup } from "@tests/api/fixture";
 
 // A stopped command reports SIGTERM's conventional code; Windows ends it with taskkill, which exits 1.
 const TerminatedCode = process.platform === "win32" ? 1 : 143;
+
+function blockingCommand(name: string) {
+  return [
+    process.execPath,
+    "-e",
+    'require("node:fs").writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000)',
+    name,
+  ];
+}
 
 describe("programmatic lifecycle", () => {
   it.each([
@@ -112,57 +122,47 @@ fs.writeFileSync("stopped", "after command");
   }, 25_000);
 
   it("stops in-flight exec commands and refuses execution after shutdown", async () => {
-    const f = await fixture(`
-const session = await localtree.start();
-const task = session.exec([process.execPath, "-e", "setInterval(() => {}, 1000)"]);
-await session.exec([process.execPath, "-p", "'synchronized'"]);
-await session.stop();
-const result = await task;
-try { await session.exec([process.execPath, "-e", 'require("node:fs").writeFileSync("unexpected", "spawned")']); }
-catch(error) { console.log(JSON.stringify({ code: result.code, error: error.message })); }
-`);
-
-    const output = await f.execute();
-    expect(JSON.parse(output.stdout)).toStrictEqual({
-      code: TerminatedCode,
-      error: "The session has stopped",
-    });
-    await expect(readFile(path.join(f.root, "unexpected"))).rejects.toMatchObject({
+    const { root, project } = await setup();
+    const session = await project.start();
+    const task = session.exec(blockingCommand("ready"));
+    try {
+      await expect.poll(() => existsSync(path.join(root, "ready")), { timeout: 10_000 }).toBe(true);
+    } finally {
+      await session.stop();
+    }
+    await expect(task).resolves.toMatchObject({ code: TerminatedCode });
+    await expect(
+      session.exec([
+        process.execPath,
+        "-e",
+        'require("node:fs").writeFileSync("unexpected", "spawned")',
+      ]),
+    ).rejects.toMatchObject({ message: "The session has stopped" });
+    await expect(readFile(path.join(root, "unexpected"))).rejects.toMatchObject({
       code: "ENOENT",
     });
   }, 25_000);
 
   it("keeps concurrent command records when another command completes", async () => {
-    const f = await fixture(`
-const { existsSync } = await import("node:fs");
-const { setTimeout: delay } = await import("node:timers/promises");
-const session = await localtree.start();
-const tasks = ["first", "second"].map(name => session.exec([
-  process.execPath, "-e",
-  'require("node:fs").writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 1000)', name,
-]));
-const completed = Promise.all(tasks);
-try {
-  while (!existsSync("first") || !existsSync("second")) await delay(10);
-  await session.exec([process.execPath, "-e", ""]);
-  const state = JSON.parse(await (await import("node:fs/promises")).readFile(process.env.SESSION_FILE, "utf8"));
-  const fs = await import("node:fs/promises");
-  const pids = await Promise.all(["first", "second"].map(async name => Number(await fs.readFile(name, "utf8"))));
-  const tracked = pids.filter(pid => state.processes.some(entry => entry.pid === pid));
-  await session.stop();
-  console.log(JSON.stringify({ tracked, results: (await completed).map(result => result.code) }));
-} finally { await session.stop(); }
-`);
-
-    const output = await f.execute();
-
-    const result = Schema.decodeUnknownSync(
-      Schema.Struct({ results: Schema.Array(Schema.Number), tracked: Schema.Array(Schema.Number) }),
-    )(JSON.parse(output.stdout));
-
-    expect(result.tracked).toHaveLength(2);
-    expect(new Set(result.tracked).size).toBe(2);
-    expect(result.results).toStrictEqual([TerminatedCode, TerminatedCode]);
-    await expect(f.store.read()).resolves.toBeUndefined();
+    const { root, project, store } = await setup();
+    const session = await project.start();
+    const names = ["first", "second"];
+    const tasks = Promise.all(names.map((name) => session.exec(blockingCommand(name))));
+    try {
+      await expect
+        .poll(() => names.every((name) => existsSync(path.join(root, name))), { timeout: 10_000 })
+        .toBe(true);
+      await session.exec([process.execPath, "-e", ""]);
+      const pids = await Promise.all(
+        names.map(async (name) => Number(await readFile(path.join(root, name), "utf8"))),
+      );
+      expect(new Set(pids).size).toBe(2);
+      const state = await store.read();
+      expect(state?.processes.map(({ pid }) => pid)).toEqual(expect.arrayContaining(pids));
+    } finally {
+      await session.stop();
+    }
+    expect((await tasks).map(({ code }) => code)).toStrictEqual([TerminatedCode, TerminatedCode]);
+    await expect(store.read()).resolves.toBeUndefined();
   }, 25_000);
 });

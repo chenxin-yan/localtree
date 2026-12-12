@@ -3,7 +3,14 @@ import { spawn } from "node:child_process";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { createFixture, launch, sleepCommand, track, waitUntil } from "@tests/lifecycle/fixture";
+import {
+  createFixture,
+  launch,
+  stopOwner,
+  sleepCommand,
+  track,
+  waitUntil,
+} from "@tests/lifecycle/fixture";
 
 describe("lifecycle", () => {
   it("serializes two simultaneous starts before either has published a session", async () => {
@@ -24,8 +31,7 @@ describe("lifecycle", () => {
     const loser = await Promise.race([a.done, b.done]);
     expect(loser.code).toBe(1);
     expect(loser.output).toContain("already running");
-    await launch(f.root, f.env, ["stop"]).done;
-    await Promise.all([a.done, b.done]);
+    await expect(stopOwner(f.store, a, b)).resolves.toMatchObject({ code: 143 });
   }, 25_000);
 
   it.skipIf(process.platform !== "linux")(

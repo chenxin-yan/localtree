@@ -6,7 +6,7 @@ import { Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
 import { writeExecutable } from "@tests/helpers";
-import { createFixture, launch, waitUntil } from "@tests/lifecycle/fixture";
+import { createFixture, launch, stopOwner, waitUntil } from "@tests/lifecycle/fixture";
 import { inspectStatus } from "@tests/lifecycle/status";
 
 describe("lifecycle", () => {
@@ -57,8 +57,7 @@ describe("lifecycle", () => {
     expect(listed.output).toContain("https://project.web.test:8443");
     expect(listed.output).toContain("https://project.api.test:8443");
     expect(listed.output).not.toMatch(/project\.(?:foreign|alias)/u);
-    await launch(f.root, f.env, ["stop"]).done;
-    await owner.done;
+    await expect(stopOwner(f.store, owner)).resolves.toMatchObject({ code: 143 });
   }, 25_000);
 
   it("starts, rejects duplicates, reuses exact values for exec, and reports status", async () => {
@@ -127,7 +126,6 @@ describe("lifecycle", () => {
         });
       }),
     );
-    await launch(f.root, f.env, ["stop"]).done;
-    await owner.done;
+    await expect(stopOwner(f.store, owner)).resolves.toMatchObject({ code: 143 });
   }, 25_000);
 });

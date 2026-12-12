@@ -5,7 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { Identity } from "@localtree/support/process/identity";
 import { errno } from "@localtree/support/utils/error";
 import { ageLock } from "@tests/helpers";
-import { createFixture, launch, waitUntil } from "@tests/lifecycle/fixture";
+import { createFixture, launch, stopOwner, waitUntil } from "@tests/lifecycle/fixture";
 
 describe("lifecycle", () => {
   it.each([false, true])(
@@ -66,8 +66,7 @@ describe("lifecycle", () => {
 
         return session?.status === "running";
       }, next.output);
-      await launch(f.root, f.env, ["stop"]).done;
-      await next.done;
+      await expect(stopOwner(f.store, next)).resolves.toMatchObject({ code: 143 });
     },
     25_000,
   );

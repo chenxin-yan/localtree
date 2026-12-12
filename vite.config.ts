@@ -58,6 +58,9 @@ export default defineConfig({
   },
   test: {
     include: ["tests/**/*.test.ts"],
+    // Tests own their temporary directories and child processes. Reuse the worker between files.
+    isolate: false,
+    unstubEnvs: true,
     sequence: { sequencer: BalancedSequencer },
     // Windows process ownership and cleanup checks launch PowerShell.
     testTimeout: process.platform === "win32" ? 15_000 : 5000,

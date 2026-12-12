@@ -1,12 +1,8 @@
 import { Effect } from "effect";
-import { afterEach, vi } from "vite-plus/test";
+import { vi } from "vite-plus/test";
 
 import { status } from "@localtree/core/actions";
 import { Silent, Terminal } from "@localtree/support/ui";
-
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
 
 // Repeated reads use the real owner, saved environment and route probes in one caller.
 export async function inspectStatus(root: string, env: NodeJS.ProcessEnv) {

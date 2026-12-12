@@ -6,9 +6,10 @@ import path from "node:path";
 import { setInterval } from "node:timers/promises";
 
 import getPort from "get-port";
-import { afterEach } from "vite-plus/test";
+import { onTestFinished } from "vite-plus/test";
 
 import type { Config } from "@localtree/core/config/types";
+import { Control } from "@localtree/core/session/control";
 import { Store } from "@localtree/core/session/store";
 import {
   CliArgs,
@@ -95,25 +96,16 @@ createServer((_request, response) => response.end(process.env.MESSAGE))
   return { bin, env, root, state, store };
 }
 
-const children: Array<ChildProcess> = [];
-
 export function track(child: ChildProcess) {
-  children.push(child);
+  onTestFinished(async () => {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      return;
+    }
+    const exited = once(child, "exit");
+    child.kill("SIGTERM");
+    await exited;
+  });
 }
-
-afterEach(async () => {
-  await Promise.all(
-    children.splice(0).map(async (child) => {
-      if (child.exitCode !== null || child.signalCode !== null) {
-        return;
-      }
-
-      const exited = once(child, "exit");
-      child.kill("SIGTERM");
-      await exited;
-    }),
-  );
-});
 
 export function launch(root: string, env: NodeJS.ProcessEnv, args: Array<string>) {
   const child = spawn(process.execPath, [...CliArgs, ...args], {
@@ -138,4 +130,15 @@ export function launch(root: string, env: NodeJS.ProcessEnv, args: Array<string>
   })();
 
   return { child, done, output: () => output };
+}
+
+// Teardown-only callers already hold the owner handle. Use the same stop request as the CLI.
+export async function stopOwner(store: Store, ...owners: Array<ReturnType<typeof launch>>) {
+  const session = await store.read();
+  const owner = owners.find(({ child }) => child.pid === session?.pid);
+  if (!session || !owner || owner.child.exitCode !== null || owner.child.signalCode !== null) {
+    throw new Error("Expected a live fixture owner");
+  }
+  await Control.request(store, session);
+  return await owner.done;
 }

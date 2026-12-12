@@ -5,7 +5,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { execa } from "execa";
-import { afterEach, vi } from "vite-plus/test";
+import { vi } from "vite-plus/test";
 
 import type { Localtree } from "@localtree/core";
 import type { Localtree as EffectLocaltree } from "@localtree/core/effect";
@@ -26,10 +26,6 @@ export const EffectApi: { Localtree: typeof EffectLocaltree } = await import(
 );
 
 export const Shutdown = { hooks: { shutdown: "node shutdown.cjs" } };
-
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
 
 async function workspace(config = {}) {
   const root = await realpath(await createGitRepo());
@@ -62,7 +58,6 @@ export async function fixture(body: string, config = {}) {
   await writeFile(script, `import { localtree } from ${JSON.stringify(Entry)};\n${body}`);
   const env = {
     LOCALTREE_STATE_DIR: state,
-    SESSION_FILE: store.file,
     TSX_TSCONFIG_PATH: path.resolve("tsconfig.json"),
   };
 
