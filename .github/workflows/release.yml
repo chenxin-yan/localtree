@@ -30,15 +30,19 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # An unpublished project with no changesets has no release work.
       - uses: pnpm/action-setup@v6
+        if:
+          &release-files hashFiles('CHANGELOG.md', '.changeset/*.md', '!.changeset/README.md') != ''
       - uses: actions/setup-node@v7.1.0
+        if: *release-files
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+        if: *release-files
       - name: Mint release app token
-        # The initial push has no release notes and must not publish the starting version.
-        if: hashFiles('CHANGELOG.md', '.changeset/*.md', '!.changeset/README.md') != ''
+        if: *release-files
         id: release-app
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:

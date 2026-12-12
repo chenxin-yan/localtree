@@ -58,7 +58,7 @@ jobs:
 
   windows:
     name: test (windows-latest, shard ${{ matrix.shard }})
-    # Each test file can run several process trees and PowerShell probes in parallel.
+    # Bound concurrency on each runner while testing real process trees.
     strategy:
       fail-fast: false
       matrix:
@@ -67,8 +67,11 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - *setup-node
+      - uses: actions/setup-node@v7
+        id: node
+        with:
+          node-version: 24
+          package-manager-cache: false
       # Run vp test in the runner's native environment. Windows process probes time out
       # inside the cached task. Save the build only after both test steps succeed.
       - name: Reuse a verified Windows build
@@ -78,13 +81,17 @@ jobs:
         with:
           path: dist
           key: >-
-            verified-${{ matrix.shard }}-${{ steps.node.outputs.cache-primary-key }}-${{
+            verified-${{ runner.os }}-${{ runner.arch }}-${{ matrix.shard }}-${{
             steps.node.outputs.node-version }}-${{
               hashFiles('apps/*/src/**', 'packages/*/src/**', 'tests/**', 'scripts/**', 'package.json',
-              'apps/*/package.json', 'packages/*/package.json', 'pnpm-workspace.yaml', 'tsconfig.json',
+              'apps/*/package.json', 'packages/*/package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', 'tsconfig.json',
               'vite.config.ts', '.github/workflows/check.yml') }}
+      # Install the pinned binary directly and cache it alongside the pnpm store.
       - if: steps.verified.outputs.cache-hit != 'true'
-        run: pnpm install --frozen-lockfile
+        uses: pnpm/setup@v3
+        with:
+          cache: true
+          require-lockfile: true
       - if: steps.verified.outputs.cache-hit != 'true'
         run: pnpm build
       - name: Test cold Portless startup and shutdown on Windows
@@ -96,6 +103,6 @@ jobs:
           $env:PATH = "$tools\node_modules\.bin;$env:PATH"
           pnpm test:proxy
       - if: steps.verified.outputs.cache-hit != 'true'
-        run: pnpm test --no-file-parallelism --shard=${{ matrix.shard }}
+        run: pnpm test --maxWorkers=2 --shard=${{ matrix.shard }}
         env:
           LOCALTREE_TEST_CLI: dist/cli.js
