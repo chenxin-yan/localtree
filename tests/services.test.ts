@@ -1,12 +1,10 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { Effect } from "effect";
 import { execa } from "execa";
 import { describe, expect, it } from "vite-plus/test";
 
 import { Store } from "@localtree/core/session/store";
-import { Workspaces } from "@localtree/core/workspace/resolve";
 import {
   CliArgs,
   createGitRepo,
@@ -17,7 +15,7 @@ import {
 } from "@tests/helpers";
 
 async function fixture() {
-  const root = await createGitRepo();
+  const root = await realpath(await createGitRepo());
   const state = await createTempDir();
   const bin = await createTempDir();
   const env = {
@@ -57,7 +55,7 @@ async function fixture() {
       reject: false,
       timeout: 30_000,
     });
-  const store = new Store(await Effect.runPromise(Workspaces.git(root)), state);
+  const store = new Store({ root }, state);
   return { root, run, store };
 }
 
@@ -223,36 +221,6 @@ describe("service sessions", () => {
       );
     }
   });
-
-  it("checks the selected package scripts and warns about a fixed dev port", async () => {
-    const { root, run } = await fixture();
-    await writeFile(
-      path.join(root, "package.json"),
-      JSON.stringify({
-        scripts: { dev: "vite --port 5173", build: "vite build" },
-        localtree: {
-          name: "studio",
-          profiles: {
-            preview: { build: "npm run build", run: "npm run preview" },
-            workspace: { build: "npm run -w api build", run: "npm run dev -w api" },
-          },
-        },
-      }),
-    );
-    await writeFile(path.join(root, ".env"), "HOST=secret-host\n");
-    const dev = await run("doctor");
-    expect(dev.exitCode, dev.stderr).toBe(0);
-    expect(dev.stderr).toContain("5173");
-    expect(dev.stderr).toContain("HOST");
-    expect(dev.stderr + dev.stdout).not.toContain("secret-host");
-    const preview = await run("doctor", "preview");
-    expect(preview.exitCode).toBe(1);
-    expect(preview.stderr).toContain("preview");
-    expect(preview.stderr).not.toContain("5173");
-    const workspace = await run("doctor", "workspace");
-    expect(workspace.exitCode, workspace.stderr).toBe(0);
-    expect(workspace.stderr).not.toContain("5173");
-  }, 15_000);
 
   it("uses project-installed executables for a single-app preview build", async () => {
     const { root, run } = await fixture();

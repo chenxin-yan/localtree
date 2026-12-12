@@ -4,10 +4,16 @@ import { Effect } from "effect";
 import { createUI } from "@localtree/cli/ui/index";
 import type { Command } from "@localtree/cli/ui/index";
 import { exec, script, start, status, stop } from "@localtree/core/actions";
-import { doctor } from "@localtree/core/doctor";
+import { Capture } from "@localtree/core/capture";
+import { doctor as diagnose } from "@localtree/core/doctor";
 import { list, prune, stopAll } from "@localtree/core/sessions";
+import { run as execute } from "@localtree/support/process/run";
 import type { UI } from "@localtree/support/ui";
 import { Silent, Terminal } from "@localtree/support/ui";
+
+function doctor(cwd: string, profile?: string) {
+  return diagnose(cwd, profile).pipe(Effect.provide(Capture.layer(execute)));
+}
 
 export const actions = { doctor, exec, list, prune, script, start, status, stop, stopAll };
 

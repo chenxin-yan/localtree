@@ -12,7 +12,6 @@ import { Workspaces } from "@localtree/core/workspace/resolve";
 import { io } from "@localtree/support/io";
 import { inherit } from "@localtree/support/process/env";
 import type { ExecutionOptions } from "@localtree/support/process/run";
-import { run } from "@localtree/support/process/run";
 import { Terminal } from "@localtree/support/ui";
 
 const MinimumNode = 24;
@@ -59,162 +58,157 @@ const session = Effect.fn("Doctor.session")(function* (store: Store) {
   return `Session ${ui.label(current.status)} (PID ${current.pid})`;
 });
 
-export const doctor = Effect.fn("Actions.doctor")(
-  function* (cwd: string, profile?: string) {
-    const ui = yield* Terminal;
-    const versions: Record<string, string> = {};
-    let failures = 0;
-    function fail(message: string) {
-      failures += 1;
-      ui.error(message);
-    }
+export const doctor = Effect.fn("Actions.doctor")(function* (cwd: string, profile?: string) {
+  const ui = yield* Terminal;
+  const versions: Record<string, string> = {};
+  let failures = 0;
+  function fail(message: string) {
+    failures += 1;
+    ui.error(message);
+  }
 
-    // Report independent problems together, skipping only checks that need a failed prerequisite.
-    function check<A, R>(
-      task: Effect.Effect<A, Error, R>,
-      describe: (value: A) => void,
-      onError = fail,
-    ) {
-      return Effect.match(task, {
-        onFailure(error) {
-          onError(error.message);
-          return undefined;
-        },
-        onSuccess(value) {
-          describe(value);
-          return value;
-        },
-      });
-    }
+  // Report independent problems together, skipping only checks that need a failed prerequisite.
+  function check<A, R>(
+    task: Effect.Effect<A, Error, R>,
+    describe: (value: A) => void,
+    onError = fail,
+  ) {
+    return Effect.match(task, {
+      onFailure(error) {
+        onError(error.message);
+        return undefined;
+      },
+      onSuccess(value) {
+        describe(value);
+        return value;
+      },
+    });
+  }
 
-    function dependency(name: string) {
-      return (version: string) => {
-        versions[name] = version;
-      };
-    }
-
-    if (Number.parseInt(process.versions.node, 10) < MinimumNode) {
-      fail(`Found Node.js ${process.version}. Install Node.js ${MinimumNode} or newer.`);
-    } else {
-      versions["Node.js"] = process.version;
-    }
-
-    const env = inherit();
-    const git = yield* check(gitVersion({ cwd, env }), dependency("Git"));
-    const checkout = git
-      ? yield* check(Workspaces.git(cwd), ({ root }) => ui.success(`Worktree ${root}`))
-      : undefined;
-    const config =
-      checkout &&
-      (yield* check(load(checkout.root, {}, profile), (settings) =>
-        ui.success(
-          `Configuration for ${ui.label(settings.name)} (Profile ${ui.label(profile ?? "default")})`,
-        ),
-      ));
-    const workspace = checkout && config && Workspaces.name(config.name, checkout);
-    const options = {
-      cwd: checkout?.root ?? cwd,
-      env: { ...env, ...config?.env, ...(workspace && variables(workspace)) },
+  function dependency(name: string) {
+    return (version: string) => {
+      versions[name] = version;
     };
+  }
 
-    const plan =
-      config && workspace
-        ? yield* check(Services.plan(config, workspace), ({ services }) => {
-            for (const { key, missing, fixedPort, cwd: directory } of services) {
-              if (missing) {
-                fail(`Service "${key}" needs a "${missing}" script in ${directory}/package.json.`);
-              }
-              if (fixedPort) {
-                ui.warn(
-                  `Service "${key}" specifies port ${fixedPort}. Allow Portless to assign the port to avoid worktree conflicts.`,
-                );
-              }
+  if (Number.parseInt(process.versions.node, 10) < MinimumNode) {
+    fail(`Found Node.js ${process.version}. Install Node.js ${MinimumNode} or newer.`);
+  } else {
+    versions["Node.js"] = process.version;
+  }
+
+  const env = inherit();
+  const git = yield* check(gitVersion({ cwd, env }), dependency("Git"));
+  const checkout = git
+    ? yield* check(Workspaces.git(cwd), ({ root }) => ui.success(`Worktree ${root}`))
+    : undefined;
+  const config =
+    checkout &&
+    (yield* check(load(checkout.root, {}, profile), (settings) =>
+      ui.success(
+        `Configuration for ${ui.label(settings.name)} (Profile ${ui.label(profile ?? "default")})`,
+      ),
+    ));
+  const workspace = checkout && config && Workspaces.name(config.name, checkout);
+  const options = {
+    cwd: checkout?.root ?? cwd,
+    env: { ...env, ...config?.env, ...(workspace && variables(workspace)) },
+  };
+
+  const plan =
+    config && workspace
+      ? yield* check(Services.plan(config, workspace), ({ services }) => {
+          for (const { key, missing, fixedPort, cwd: directory } of services) {
+            if (missing) {
+              fail(`Service "${key}" needs a "${missing}" script in ${directory}/package.json.`);
             }
-            if (services.length) {
-              ui.success(
-                `Services: ${services.map((service) => ui.label(service.key)).join(", ")}`,
+            if (fixedPort) {
+              ui.warn(
+                `Service "${key}" specifies port ${fixedPort}. Allow Portless to assign the port to avoid worktree conflicts.`,
               );
             }
-          })
-        : undefined;
-    if (plan && workspace && config) {
-      for (const service of plan.services) {
-        yield* check(
-          io(() => environmentWarnings(service, workspace.root, config.env, env)),
-          (warnings) => warnings.forEach(ui.warn),
-          ui.warn,
-        );
-      }
+          }
+          if (services.length) {
+            ui.success(`Services: ${services.map((service) => ui.label(service.key)).join(", ")}`);
+          }
+        })
+      : undefined;
+  if (plan && workspace && config) {
+    for (const service of plan.services) {
+      yield* check(
+        io(() => environmentWarnings(service, workspace.root, config.env, env)),
+        (warnings) => warnings.forEach(ui.warn),
+        ui.warn,
+      );
     }
-    const custom =
-      !config?.compose &&
-      !config?.build &&
-      ((config?.run !== undefined && !/^portless(?:\s|$)/u.test(config.run.trim())) ||
-        (config?.services !== undefined &&
-          Object.values(config.services).every((service) => service.proxy === false)));
-    yield* check(
-      Portless.check(options).pipe(
-        Effect.catchTag("CaptureError", () =>
-          Effect.fail(
-            new Error("Install Portless with `npm install --global portless` and check your PATH."),
-          ),
+  }
+  const custom =
+    !config?.compose &&
+    !config?.build &&
+    ((config?.run !== undefined && !/^portless(?:\s|$)/u.test(config.run.trim())) ||
+      (config?.services !== undefined &&
+        Object.values(config.services).every((service) => service.proxy === false)));
+  yield* check(
+    Portless.check(options).pipe(
+      Effect.catchTag("CaptureError", () =>
+        Effect.fail(
+          new Error("Install Portless with `npm install --global portless` and check your PATH."),
         ),
       ),
-      dependency("Portless"),
-      custom
-        ? () => ui.warn("Portless unavailable or disabled (optional for this run command).")
-        : fail,
-    );
+    ),
+    dependency("Portless"),
+    custom
+      ? () => ui.warn("Portless unavailable or disabled (optional for this run command).")
+      : fail,
+  );
 
-    if (config?.compose && workspace) {
+  if (config?.compose && workspace) {
+    yield* check(
+      probe(
+        ["docker", "info", "--format", "{{.ServerVersion}}"],
+        options,
+        "Check that Docker is running and `docker info` succeeds.",
+      ),
+      dependency("Docker Engine"),
+    );
+    const compose = yield* check(
+      probe(
+        ["docker", "compose", "version", "--short"],
+        options,
+        "Install Docker Compose and verify `docker compose version`.",
+      ),
+      dependency("Docker Compose"),
+    );
+    if (compose) {
+      const state = Compose.prepare(config.compose, workspace);
       yield* check(
-        probe(
-          ["docker", "info", "--format", "{{.ServerVersion}}"],
-          options,
-          "Check that Docker is running and `docker info` succeeds.",
-        ),
-        dependency("Docker Engine"),
-      );
-      const compose = yield* check(
-        probe(
-          ["docker", "compose", "version", "--short"],
-          options,
-          "Install Docker Compose and verify `docker compose version`.",
-        ),
-        dependency("Docker Compose"),
-      );
-      if (compose) {
-        const state = Compose.prepare(config.compose, workspace);
-        yield* check(
-          Compose.model(
-            state,
-            { ...options, signal: AbortSignal.timeout(CheckTimeout) },
-            plan?.containers,
-          ).pipe(
-            Effect.mapError((error) =>
-              error instanceof ComposeBindingError
-                ? error
-                : new Error(
-                    "Check your Compose files, profiles and environment with `docker compose config`.",
-                  ),
-            ),
+        Compose.model(
+          state,
+          { ...options, signal: AbortSignal.timeout(CheckTimeout) },
+          plan?.containers,
+        ).pipe(
+          Effect.mapError((error) =>
+            error instanceof ComposeBindingError
+              ? error
+              : new Error(
+                  "Check your Compose files, profiles and environment with `docker compose config`.",
+                ),
           ),
-          () => ui.success(`Compose Configuration for ${state.project}`),
-        );
-      }
+        ),
+        () => ui.success(`Compose Configuration for ${state.project}`),
+      );
     }
-    if (checkout) {
-      yield* check(session(new Store(checkout)), ui.info);
-    }
-    if (Object.keys(versions).length) {
-      ui.panel("Dependencies", versions);
-    }
-    if (failures) {
-      ui.end(`${failures} check${failures === 1 ? "" : "s"} failed.`, "error");
-      return 1;
-    }
-    ui.end("All checks passed.");
-    return 0;
-  },
-  Effect.provide(Capture.layer(run)),
-);
+  }
+  if (checkout) {
+    yield* check(session(new Store(checkout)), ui.info);
+  }
+  if (Object.keys(versions).length) {
+    ui.panel("Dependencies", versions);
+  }
+  if (failures) {
+    ui.end(`${failures} check${failures === 1 ? "" : "s"} failed.`, "error");
+    return 1;
+  }
+  ui.end("All checks passed.");
+  return 0;
+});

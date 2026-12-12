@@ -1,14 +1,13 @@
 import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 import { execa } from "execa";
 import { describe, expect, it } from "vite-plus/test";
 
 import { Store } from "@localtree/core/session/store";
-import { Workspaces } from "@localtree/core/workspace/resolve";
 import { Identity } from "@localtree/support/process/identity";
 import {
   Cli,
@@ -30,11 +29,12 @@ const EffectEntry = Cli.endsWith(".ts")
 // A stopped command reports SIGTERM's conventional code; Windows ends it with taskkill, which exits 1.
 const TerminatedCode = process.platform === "win32" ? 1 : 143;
 
+const Shutdown = { hooks: { shutdown: "node shutdown.cjs" } };
+
 async function fixture(body: string, config = {}, entry = Entry) {
-  const root = await createGitRepo();
+  const root = await realpath(await createGitRepo());
   const state = await createTempDir();
   await writeConfig(root, {
-    hooks: { shutdown: "node shutdown.cjs" },
     name: "project",
     run: "node server.cjs",
     ...config,
@@ -50,9 +50,10 @@ async function fixture(body: string, config = {}, entry = Entry) {
     `import { localtree, Localtree } from ${JSON.stringify(entry)};\n${body}`,
   );
 
+  const store = new Store({ root }, state);
   const env = {
     LOCALTREE_STATE_DIR: state,
-    SESSION_FILE: new Store(await Effect.runPromise(Workspaces.git(root)), state).file,
+    SESSION_FILE: store.file,
     TSX_TSCONFIG_PATH: path.resolve("tsconfig.json"),
   };
 
@@ -78,7 +79,7 @@ async function fixture(body: string, config = {}, entry = Entry) {
         },
       ),
     root,
-    state,
+    store,
   };
 }
 
@@ -136,16 +137,14 @@ const program = localtree.withSession((session) =>
 const exit = await Effect.runPromiseExit(program);
 console.log(exit._tag === "Failure" && Cause.hasInterrupts(exit.cause));
 `,
-      {},
+      Shutdown,
       EffectEntry,
     );
     const output = await f.execute();
     expect(output.stdout).toBe("true");
     await expect(readFile(path.join(f.root, "ran"), "utf8")).resolves.toBe("yes");
     await expect(readFile(path.join(f.root, "stopped"), "utf8")).resolves.toBe("done\n");
-    await expect(
-      new Store(await Effect.runPromise(Workspaces.git(f.root)), f.state).read(),
-    ).resolves.toBeUndefined();
+    await expect(f.store.read()).resolves.toBeUndefined();
   }, 25_000);
 
   it.each([
@@ -186,7 +185,8 @@ await localtree.run(async session => {
   it.skipIf(process.platform === "win32").each(["stop", "exit"])(
     "waits for command termination before shutdown hooks on %s",
     async (ending) => {
-      const f = await fixture(`
+      const f = await fixture(
+        `
 const { existsSync, writeFileSync } = await import("node:fs");
 const { setTimeout: delay } = await import("node:timers/promises");
 const session = await localtree.start();
@@ -195,7 +195,9 @@ while (!existsSync("command.ready")) await delay(10);
 if (${JSON.stringify(ending)} === "stop") await session.stop();
 else { writeFileSync("exit", ""); await session.exited; }
 console.log(JSON.stringify(await task));
-`);
+`,
+        Shutdown,
+      );
 
       await writeFile(
         path.join(f.root, "command.cjs"),
@@ -236,7 +238,8 @@ fs.writeFileSync("stopped", "after command");
   it.skipIf(process.platform !== "linux").each([false, true])(
     "rejects pending work and recovers concurrent commands after owner death (retry: %s)",
     async (needsRetry) => {
-      const f = await fixture(`
+      const f = await fixture(
+        `
 const { existsSync, writeFileSync } = await import("node:fs");
 const { setTimeout: delay } = await import("node:timers/promises");
 const session = await localtree.start();
@@ -251,7 +254,9 @@ writeFileSync("ready", "");
 console.log(JSON.stringify((await results).map(result => ({
   status: result.status, message: result.reason?.message,
 }))));
-`);
+`,
+        Shutdown,
+      );
 
       await writeFile(
         path.join(f.root, "command.cjs"),
@@ -260,7 +265,7 @@ require("node:fs").writeFileSync(process.argv[2] + ".pid", String(process.pid));
 setInterval(() => {}, 1000);
 `,
       );
-      const store = new Store({ root: f.root }, f.state);
+      const { store } = f;
       const execution = f.execute();
       const completion = Promise.allSettled([execution]);
       const commands: Array<Identity> = [];
@@ -385,7 +390,7 @@ try {
   console.log(JSON.stringify({ first: JSON.parse(first.stdout), second: second.stdout.trim(), workspace: session.workspace.name }));
 } finally { await session.stop(); await session.stop(); }
 `,
-      { env: { BASE: "inherited", KEEP: "old" } },
+      { ...Shutdown, env: { BASE: "inherited", KEEP: "old" } },
     );
 
     const output = await f.execute();
@@ -418,7 +423,7 @@ const result = await localtree.run("node server.cjs", async session => {
 const { readFile } = await import("node:fs/promises");
 console.log(JSON.stringify({ result, stopped: await readFile("stopped", "utf8") }));
 `,
-      { run: "exit 99" },
+      { ...Shutdown, run: "exit 99" },
     );
 
     const output = await f.execute();
@@ -429,10 +434,13 @@ console.log(JSON.stringify({ result, stopped: await readFile("stopped", "utf8") 
   }, 25_000);
 
   it("cleans up after callback failure while preserving the original error", async () => {
-    const f = await fixture(`
+    const f = await fixture(
+      `
 try { await localtree.run(async () => { throw new Error("callback failed"); }); }
 catch (error) { console.log(error.message); }
-`);
+`,
+      Shutdown,
+    );
 
     const output = await f.execute();
     expect(output.stdout).toBe("callback failed");
@@ -440,11 +448,14 @@ catch (error) { console.log(error.message); }
   }, 25_000);
 
   it("waits for natural exit and cleanup without a callback", async () => {
-    const f = await fixture(`
+    const f = await fixture(
+      `
 const result = await localtree.run("exit 7");
 const { readFile } = await import("node:fs/promises");
 console.log(JSON.stringify({ code: result.code, stopped: await readFile("stopped", "utf8") }));
-`);
+`,
+      Shutdown,
+    );
 
     const output = await f.execute();
     expect(JSON.parse(output.stdout)).toStrictEqual({
@@ -543,7 +554,7 @@ catch (error) {
       errors: ["Shutdown hook exited 4"],
       message: expectedMessage,
     });
-    const state = await new Store(await Effect.runPromise(Workspaces.git(f.root)), f.state).read();
+    const state = await f.store.read();
     expect(state?.shutdown).toBe("exit 4");
   }, 25_000);
 
@@ -599,16 +610,17 @@ try {
     expect(result.tracked).toHaveLength(2);
     expect(new Set(result.tracked).size).toBe(2);
     expect(result.results).toStrictEqual([TerminatedCode, TerminatedCode]);
-    await expect(
-      new Store(await Effect.runPromise(Workspaces.git(f.root)), f.state).read(),
-    ).resolves.toBeUndefined();
+    await expect(f.store.read()).resolves.toBeUndefined();
   }, 25_000);
 
   it("cleans up when the embedding process exits without calling stop", async () => {
-    const f = await fixture(`
+    const f = await fixture(
+      `
 await localtree.start();
 process.exit(0);
-`);
+`,
+      Shutdown,
+    );
 
     await f.execute();
     await expect
@@ -617,7 +629,7 @@ process.exit(0);
       })
       .toBe("done\n");
     // The owner removes state and releases its lock after the shutdown hook.
-    const store = new Store(await Effect.runPromise(Workspaces.git(f.root)), f.state);
+    const { store } = f;
     await expect
       .poll(() => existsSync(store.file) || existsSync(`${store.lockTarget}.lock`), {
         timeout: 10_000,

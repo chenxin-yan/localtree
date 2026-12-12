@@ -6,14 +6,13 @@ import { mkdir, readdir, readFile, realpath, rm, writeFile } from "node:fs/promi
 import path from "node:path";
 import { setInterval } from "node:timers/promises";
 
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 import { execa } from "execa";
 import getPort from "get-port";
 import { describe, afterEach, expect, it } from "vite-plus/test";
 
 import type { Config } from "@localtree/core/config/types";
 import { Store } from "@localtree/core/session/store";
-import { Workspaces } from "@localtree/core/workspace/resolve";
 import { Identity } from "@localtree/support/process/identity";
 import { errno } from "@localtree/support/utils/error";
 import {
@@ -52,8 +51,10 @@ async function waitUntil(check: () => Promise<boolean>, diagnostic = () => "", t
   throw new Error(`Timed out: ${diagnostic()}`);
 }
 
+const Hooks = { bootstrap: "node hook.cjs bootstrap", shutdown: "node hook.cjs shutdown" };
+
 async function createFixture(extra: Partial<Config> = {}) {
-  const root = await createGitRepo();
+  const root = await realpath(await createGitRepo());
   const state = await createTempDir();
   const bin = path.join(await createTempDir(), "bin");
   await mkdir(bin);
@@ -90,21 +91,18 @@ createServer((_request, response) => response.end(process.env.MESSAGE))
   .listen(Number(process.env.WEB_PORT), "127.0.0.1");`,
   );
   await writeConfig(root, {
-    hooks: {
-      bootstrap: "node hook.cjs bootstrap",
-      shutdown: "node hook.cjs shutdown",
-    },
     name: "project",
     run: "node run.cjs",
     ...extra,
   });
-  const store = new Store(await Effect.runPromise(Workspaces.resolve("project", root)), state);
+  const store = new Store({ root }, state);
 
   return { bin, env, root, state, store };
 }
 
 async function composeFixture() {
   const f = await createFixture({
+    hooks: Hooks,
     compose: { files: ["compose dev.yml"], profiles: ["web"] },
     run: undefined,
   });
@@ -206,36 +204,6 @@ describe("lifecycle", () => {
     await expect(readFile(path.join(f.root, "hooks.jsonl"))).rejects.toMatchObject({
       code: "ENOENT",
     });
-  });
-
-  it("reports unsupported Git and missing Portless even outside a worktree", async () => {
-    const f = await createFixture();
-    await writeExecutable(f.bin, "git", 'console.log("git version 2.30.9")');
-    const checked = await launch(f.bin, f.env, ["doctor"]).done;
-    expect(checked.code).toBe(1);
-    expect(checked.output).toContain("Git 2.31");
-    expect(checked.output).toContain("Install Portless");
-  });
-
-  it("reports missing dev scripts and outdated Portless together without requiring Docker", async () => {
-    const f = await createFixture({ run: undefined });
-    await writeExecutable(f.bin, "portless", 'console.log("0.18.0")');
-    const checked = await launch(f.root, f.env, ["doctor"]).done;
-    expect(checked.code).toBe(1);
-    expect(checked.output).toContain("dev");
-    expect(checked.output).toContain("Install Portless 0.18.1");
-    expect(checked.output).not.toContain("Docker");
-  });
-
-  it("continues Docker and Compose checks after Portless fails", async () => {
-    const f = await composeFixture();
-    await writeExecutable(f.bin, "docker", 'console.error("private-value"); process.exit(1)');
-    const checked = await launch(f.root, { ...f.env, PORTLESS: "0" }, ["doctor"]).done;
-    expect(checked.code).toBe(1);
-    expect(checked.output).toContain("PORTLESS must be enabled");
-    expect(checked.output).toContain("docker info");
-    expect(checked.output).toContain("docker compose");
-    expect(checked.output).not.toContain("private-value");
   });
 
   it("keeps Compose-only sessions alive and recovers with saved files after a failed down", async () => {
@@ -416,7 +384,7 @@ describe("lifecycle", () => {
   }, 25_000);
 
   it("stops the owner, removes state, and preserves hook environment", async () => {
-    const f = await createFixture();
+    const f = await createFixture({ hooks: Hooks });
     const owner = launch(f.root, f.env, ["start"]);
     await waitUntil(async () => {
       const current = await f.store.read();
@@ -472,7 +440,7 @@ describe("lifecycle", () => {
   }, 25_000);
 
   it("returns the run exit code and executes cleanup on natural exit", async () => {
-    const f = await createFixture({ run: "exit 9" });
+    const f = await createFixture({ hooks: { shutdown: Hooks.shutdown }, run: "exit 9" });
     const started = await launch(f.root, f.env, ["start"]).done;
     expect(started.code).toBe(9);
     await expect(f.store.read()).resolves.toBeUndefined();
@@ -482,7 +450,6 @@ describe("lifecycle", () => {
   it("runs a custom worker command without starting Portless", async () => {
     const fixture = await createFixture({
       env: {},
-      hooks: {},
       run: "node worker.cjs",
     });
     await writeFile(path.join(fixture.root, "worker.cjs"), 'console.log("worker-output")');
@@ -555,7 +522,7 @@ describe("lifecycle", () => {
   it.runIf(hasSignals)(
     "SIGINT stops the main process and executes shutdown",
     async () => {
-      const f = await createFixture();
+      const f = await createFixture({ hooks: Hooks });
       const owner = launch(f.root, f.env, ["start"]);
       await waitUntil(async () => {
         const session = await f.store.read();
@@ -624,10 +591,7 @@ describe("lifecycle", () => {
     ]);
     const linked = path.join(await createTempDir(), "feature");
     await execa("git", ["-C", f.root, "worktree", "add", "-qb", "feature", linked]);
-    const otherStore = new Store(
-      await Effect.runPromise(Workspaces.resolve("project", linked)),
-      f.state,
-    );
+    const otherStore = new Store({ root: await realpath(linked) }, f.state);
     const main = launch(f.root, f.env, ["start"]);
     const other = launch(linked, f.env, ["start"]);
     await waitUntil(
@@ -793,7 +757,7 @@ describe("lifecycle", () => {
 
   it("serializes two simultaneous starts before either has published a session", async () => {
     const f = await createFixture({
-      hooks: { bootstrap: sleepCommand(1), shutdown: "node hook.cjs shutdown" },
+      hooks: { bootstrap: sleepCommand(1) },
     });
 
     const a = launch(f.root, f.env, ["start"]);

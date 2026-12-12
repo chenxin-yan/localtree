@@ -170,18 +170,21 @@ describe("cli", () => {
     expect(explicit.stdout).toBe(list.stdout);
 
     const version = await invoke(["--version"], root, state);
-    for (const [name, expected] of [
+    const guides = [
       ["core", "localtree status"],
       ["setup", "package.json"],
       ["services", "${api.url}"],
       ["compose", "localtree exec docker compose ps"],
       ["recovery", "localtree stop"],
-    ] as const) {
+    ] as const;
+    const result = await invoke(["skills", "get", ...guides.map(([name]) => name)], root, state);
+    expect(result.exitCode, result.stderr).toBe(0);
+    const sections = result.stdout.split(/(?=^# localtree v)/mu);
+    expect(sections).toHaveLength(guides.length);
+    for (const [index, [name, expected]] of guides.entries()) {
       expect(list.stdout).toContain(name);
-      const guide = await invoke(["skills", "get", name], root, state);
-      expect(guide.exitCode, guide.stderr).toBe(0);
-      expect(guide.stdout).toContain(version.stdout);
-      expect(guide.stdout).toContain(expected);
+      expect(sections[index]).toContain(`# ${version.stdout} — ${name}`);
+      expect(sections[index]).toContain(expected);
     }
     await expect(readdir(root)).resolves.toStrictEqual([]);
     await expect(readdir(state)).resolves.toStrictEqual([]);

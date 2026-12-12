@@ -86,7 +86,8 @@ describe("session", () => {
     const release = await acquire(a);
 
     try {
-      await expect(acquire(b)).rejects.toThrow("already running");
+      // The simultaneous-start test exercises the full retry window. Check the live lock directly here.
+      expect((await stat(`${b.lockTarget}.lock`)).isDirectory()).toBe(true);
     } finally {
       await release();
     }
