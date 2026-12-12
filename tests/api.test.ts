@@ -1,12 +1,14 @@
 import { existsSync } from "node:fs";
-import { readFile, realpath, writeFile } from "node:fs/promises";
+import { readFile, realpath, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { Schema } from "effect";
+import { Cause, Effect, Schema } from "effect";
 import { execa } from "execa";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import type { Localtree } from "@localtree/core";
+import type { Localtree as EffectLocaltree } from "@localtree/core/effect";
 import { Store } from "@localtree/core/session/store";
 import { Identity } from "@localtree/support/process/identity";
 import {
@@ -26,12 +28,18 @@ const EffectEntry = Cli.endsWith(".ts")
   ? new URL("../packages/core/src/effect.ts", import.meta.url).href
   : import.meta.resolve("localtree/effect");
 
+// Exercise the same public entry points as a caller, including the built worker in CI.
+const Api: { Localtree: typeof Localtree } = await import(/* @vite-ignore */ Entry);
+const EffectApi: { Localtree: typeof EffectLocaltree } = await import(
+  /* @vite-ignore */ EffectEntry
+);
+
 // A stopped command reports SIGTERM's conventional code; Windows ends it with taskkill, which exits 1.
 const TerminatedCode = process.platform === "win32" ? 1 : 143;
 
 const Shutdown = { hooks: { shutdown: "node shutdown.cjs" } };
 
-async function fixture(body: string, config = {}, entry = Entry) {
+async function workspace(config = {}) {
   const root = await realpath(await createGitRepo());
   const state = await createTempDir();
   await writeConfig(root, {
@@ -44,13 +52,22 @@ async function fixture(body: string, config = {}, entry = Entry) {
     path.join(root, "shutdown.cjs"),
     String.raw`require("node:fs").appendFileSync("stopped", "done\n")`,
   );
-  const script = path.join(root, "script.mjs");
-  await writeFile(
-    script,
-    `import { localtree, Localtree } from ${JSON.stringify(entry)};\n${body}`,
-  );
-
   const store = new Store({ root }, state);
+  return { root, state, store };
+}
+
+async function setup(config = {}) {
+  const { root, state, store } = await workspace(config);
+  vi.stubEnv("LOCALTREE_STATE_DIR", state);
+  const project = new Api.Localtree(root);
+  return { root, project, store };
+}
+
+// Separate hosts are needed for caller exit, entry flags and tests that terminate processes.
+async function fixture(body: string, config = {}) {
+  const { root, state, store } = await workspace(config);
+  const script = path.join(root, "script.mjs");
+  await writeFile(script, `import { localtree } from ${JSON.stringify(Entry)};\n${body}`);
   const env = {
     LOCALTREE_STATE_DIR: state,
     SESSION_FILE: store.file,
@@ -84,67 +101,61 @@ async function fixture(body: string, config = {}, entry = Entry) {
 }
 
 describe("programmatic lifecycle", () => {
-  it("keeps a scoped session's selected profile when the builder is reused", async () => {
-    const f = await fixture(
-      `
-const { Effect } = await import(${JSON.stringify(import.meta.resolve("effect"))});
-const project = new Localtree().profile("preview");
-const program = project.withSession(session => Effect.succeed([session.profile, session.env.MODE]));
-project.profile();
-const preview = await Effect.runPromise(program);
-const base = await project.run(session => [session.profile, session.env.MODE]);
-console.log(JSON.stringify({ preview, base }));
-`,
-      { env: { MODE: "dev" }, profiles: { preview: { env: { MODE: "production" } } } },
-      EffectEntry,
-    );
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
 
-    const output = await f.execute();
-    expect(JSON.parse(output.stdout)).toStrictEqual({
-      base: [null, "dev"],
-      preview: ["preview", "production"],
+  it("keeps a scoped session's selected profile when the builder is reused", async () => {
+    const { root } = await setup({
+      env: { MODE: "dev" },
+      profiles: { preview: { env: { MODE: "production" } } },
     });
+    const project = new EffectApi.Localtree(root).profile("preview");
+    const program = project.withSession((session) =>
+      Effect.succeed([session.profile, session.env.MODE]),
+    );
+    project.profile();
+    expect(await Effect.runPromise(program)).toEqual(["preview", "production"]);
+    expect(await project.run((session) => [session.profile, session.env.MODE])).toEqual([
+      undefined,
+      "dev",
+    ]);
   }, 25_000);
 
   it("starts the requested profile in the owner process and rejects missing profiles", async () => {
-    const f = await fixture(`
-const project = new Localtree().profiles({ prod: { env: { MODE: "production" } } }).profile("prod");
-const session = await project.start();
-try {
-  const result = await session.exec([process.execPath, "-p", "process.env.MODE"]);
-  console.log(session.profile, result.stdout.trim());
-} finally { await session.stop(); }
-project.profiles({ prod: { run: "exit 2" } });
-console.log((await project.run("exit 7")).code, (await project.run()).code);
-try { await project.profile("unknown").start("exit 0"); }
-catch (error) { console.log(error.name); }
-`);
-
-    const output = await f.execute();
-    expect(output.stdout.split(/\r?\n/u)).toStrictEqual(["prod production", "7 2", "ConfigError"]);
+    const { project } = await setup();
+    project.profiles({ prod: { env: { MODE: "production" } } }).profile("prod");
+    const session = await project.start();
+    try {
+      expect(session.profile).toBe("prod");
+      const result = await session.exec([process.execPath, "-p", "process.env.MODE"]);
+      expect(result.stdout.trim()).toBe("production");
+    } finally {
+      await session.stop();
+    }
+    project.profiles({ prod: { run: "exit 2" } });
+    await expect(project.run("exit 7")).resolves.toEqual({ code: 7 });
+    await expect(project.run()).resolves.toEqual({ code: 2 });
+    await expect(project.profile("unknown").start("exit 0")).rejects.toMatchObject({
+      name: "ConfigError",
+    });
   }, 25_000);
 
   it("finishes teardown when an Effect using a session is interrupted", async () => {
-    const f = await fixture(
-      `
-const { Effect, Cause } = await import(${JSON.stringify(import.meta.resolve("effect"))});
-const program = localtree.withSession((session) =>
-  Effect.gen(function* () {
-    yield* Effect.promise(() => session.exec([process.execPath, "-e", 'require("node:fs").writeFileSync("ran","yes")']));
-    return yield* Effect.interrupt;
-  })
-);
-const exit = await Effect.runPromiseExit(program);
-console.log(exit._tag === "Failure" && Cause.hasInterrupts(exit.cause));
-`,
-      Shutdown,
-      EffectEntry,
+    const { root, store } = await setup(Shutdown);
+    const program = new EffectApi.Localtree(root).withSession((session) =>
+      Effect.gen(function* () {
+        yield* Effect.promise(() =>
+          session.exec([process.execPath, "-e", 'require("node:fs").writeFileSync("ran","yes")']),
+        );
+        return yield* Effect.interrupt;
+      }),
     );
-    const output = await f.execute();
-    expect(output.stdout).toBe("true");
-    await expect(readFile(path.join(f.root, "ran"), "utf8")).resolves.toBe("yes");
-    await expect(readFile(path.join(f.root, "stopped"), "utf8")).resolves.toBe("done\n");
-    await expect(f.store.read()).resolves.toBeUndefined();
+    const exit = await Effect.runPromiseExit(program);
+    expect(exit._tag === "Failure" && Cause.hasInterrupts(exit.cause)).toBe(true);
+    await expect(readFile(path.join(root, "ran"), "utf8")).resolves.toBe("yes");
+    await expect(readFile(path.join(root, "stopped"), "utf8")).resolves.toBe("done\n");
+    await expect(store.read()).resolves.toBeUndefined();
   }, 25_000);
 
   it.each([
@@ -156,27 +167,14 @@ console.log(exit._tag === "Failure" && Cause.hasInterrupts(exit.cause));
   ])(
     "rejects worker command failures and allows another execution: $error",
     async ({ command, error }) => {
-      const f = await fixture(`
-await localtree.run(async session => {
-  let failure;
-  try { await session.exec(${JSON.stringify(command)}); }
-  catch (error) { failure = error.message; }
-  const next = await session.exec([process.execPath, "-p", "42"]);
-  console.log(JSON.stringify({ failure, next }));
-});
-`);
-
-      const result = await f.execute();
-
-      const output = Schema.decodeUnknownSync(
-        Schema.Struct({ failure: Schema.String, next: Schema.Json }),
-      )(JSON.parse(result.stdout));
-
-      expect(output.failure).toContain(error);
-      expect(output.next).toStrictEqual({
-        code: 0,
-        stderr: "",
-        stdout: "42\n",
+      const { project } = await setup();
+      await project.run(async (session) => {
+        await expect(session.exec(command)).rejects.toThrow(error);
+        await expect(session.exec([process.execPath, "-p", "42"])).resolves.toStrictEqual({
+          code: 0,
+          stderr: "",
+          stdout: "42\n",
+        });
       });
     },
     25_000,
@@ -380,88 +378,56 @@ setInterval(() => {}, 1000);
   );
 
   it("extends detected config and preserves literal values across exec calls", async () => {
-    const f = await fixture(
-      `
-localtree.env({ PORT: "4100", COPY: "literal-\${port()}", KEEP: "override" });
-const session = await localtree.start();
-try {
-  const first = await session.exec([process.execPath, "-e", "console.log(JSON.stringify({port:process.env.PORT,copy:process.env.COPY,keep:process.env.KEEP,base:process.env.BASE}))"]);
-  const second = await session.exec([process.execPath, "-p", "process.env.PORT"]);
-  console.log(JSON.stringify({ first: JSON.parse(first.stdout), second: second.stdout.trim(), workspace: session.workspace.name }));
-} finally { await session.stop(); await session.stop(); }
-`,
-      { ...Shutdown, env: { BASE: "inherited", KEEP: "old" } },
-    );
-
-    const output = await f.execute();
-
-    const result = Schema.decodeUnknownSync(
-      Schema.Struct({
-        first: Schema.Record(Schema.String, Schema.String),
-        second: Schema.String,
-        workspace: Schema.String,
-      }),
-    )(JSON.parse(output.stdout));
-
-    expect(result).toMatchObject({
-      first: { base: "inherited", keep: "override" },
-      workspace: "project",
-    });
-    expect(result.first.port).toBe("4100");
-    expect(result.first.copy).toBe(`literal-\${port()}`);
-    expect(result.second).toBe("4100");
-    await expect(readFile(path.join(f.root, "stopped"), "utf8")).resolves.toBe("done\n");
+    const { root, project } = await setup({ ...Shutdown, env: { BASE: "inherited", KEEP: "old" } });
+    project.env({ PORT: "4100", COPY: "literal-${port()}", KEEP: "override" });
+    const session = await project.start();
+    try {
+      expect(session.workspace.name).toBe("project");
+      const first = await session.exec([
+        process.execPath,
+        "-e",
+        "console.log(JSON.stringify({port:process.env.PORT,copy:process.env.COPY,keep:process.env.KEEP,base:process.env.BASE}))",
+      ]);
+      expect(JSON.parse(first.stdout)).toEqual({
+        base: "inherited",
+        keep: "override",
+        port: "4100",
+        copy: "literal-${port()}",
+      });
+      const second = await session.exec([process.execPath, "-p", "process.env.PORT"]);
+      expect(second.stdout.trim()).toBe("4100");
+    } finally {
+      await session.stop();
+      await session.stop();
+    }
+    await expect(readFile(path.join(root, "stopped"), "utf8")).resolves.toBe("done\n");
   }, 25_000);
 
   it("returns callback values only after cleanup and supports command overrides", async () => {
-    const f = await fixture(
-      `
-const result = await localtree.run("node server.cjs", async session => {
-  const output = await session.exec([process.execPath, "-p", "'callback'"]);
-  return output.stdout.trim();
-});
-const { readFile } = await import("node:fs/promises");
-console.log(JSON.stringify({ result, stopped: await readFile("stopped", "utf8") }));
-`,
-      { ...Shutdown, run: "exit 99" },
-    );
-
-    const output = await f.execute();
-    expect(JSON.parse(output.stdout)).toStrictEqual({
-      result: "callback",
-      stopped: "done\n",
+    const { root, project } = await setup({ ...Shutdown, run: "exit 99" });
+    const result = await project.run("node server.cjs", async (session) => {
+      const output = await session.exec([process.execPath, "-p", "'callback'"]);
+      return output.stdout.trim();
     });
+    expect(result).toBe("callback");
+    await expect(readFile(path.join(root, "stopped"), "utf8")).resolves.toBe("done\n");
   }, 25_000);
 
   it("cleans up after callback failure while preserving the original error", async () => {
-    const f = await fixture(
-      `
-try { await localtree.run(async () => { throw new Error("callback failed"); }); }
-catch (error) { console.log(error.message); }
-`,
-      Shutdown,
-    );
-
-    const output = await f.execute();
-    expect(output.stdout).toBe("callback failed");
-    await expect(readFile(path.join(f.root, "stopped"), "utf8")).resolves.toBe("done\n");
+    const { root, project } = await setup(Shutdown);
+    const failure = new Error("callback failed");
+    await expect(
+      project.run(() => {
+        throw failure;
+      }),
+    ).rejects.toBe(failure);
+    await expect(readFile(path.join(root, "stopped"), "utf8")).resolves.toBe("done\n");
   }, 25_000);
 
   it("waits for natural exit and cleanup without a callback", async () => {
-    const f = await fixture(
-      `
-const result = await localtree.run("exit 7");
-const { readFile } = await import("node:fs/promises");
-console.log(JSON.stringify({ code: result.code, stopped: await readFile("stopped", "utf8") }));
-`,
-      Shutdown,
-    );
-
-    const output = await f.execute();
-    expect(JSON.parse(output.stdout)).toStrictEqual({
-      code: 7,
-      stopped: "done\n",
-    });
+    const { root, project } = await setup(Shutdown);
+    await expect(project.run("exit 7")).resolves.toEqual({ code: 7 });
+    await expect(readFile(path.join(root, "stopped"), "utf8")).resolves.toBe("done\n");
   }, 25_000);
 
   it("allows external localtree stop without terminating the embedding process", async () => {
@@ -482,54 +448,34 @@ console.log(JSON.stringify({ code: result.code, survived: true }));
   }, 25_000);
 
   it("rejects startup and rolls back when bootstrap fails", async () => {
-    const f = await fixture(
-      `
-try { await localtree.start(); } catch(error) { console.log(error.message); }
-`,
-      { hooks: { bootstrap: "exit 8", shutdown: "node shutdown.cjs" } },
-    );
-
-    const output = await f.execute();
-    expect(output.stdout).toContain("Bootstrap hook exited 8");
-    await expect(readFile(path.join(f.root, "stopped"), "utf8")).resolves.toBe("done\n");
+    const { root, project } = await setup({
+      hooks: { bootstrap: "exit 8", shutdown: "node shutdown.cjs" },
+    });
+    await expect(project.start()).rejects.toThrow("Bootstrap hook exited 8");
+    await expect(readFile(path.join(root, "stopped"), "utf8")).resolves.toBe("done\n");
   }, 25_000);
 
   it("rejects exited when shutdown fails rather than reporting successful completion", async () => {
-    const f = await fixture(
-      `
-const session = await localtree.start("exit 0");
-try { await session.exited; } catch(error) { console.log(error.message); }
-`,
-      { hooks: { shutdown: "exit 4" } },
-    );
-
-    const output = await f.execute();
-    expect(output.stdout).toContain("Cleanup failed");
+    const { project } = await setup({ hooks: { shutdown: "exit 4" } });
+    const session = await project.start("exit 0");
+    await expect(session.exited).rejects.toThrow("Cleanup failed");
   }, 25_000);
 
   it("preserves both callback and cleanup errors", async () => {
-    const f = await fixture(
-      `
-try { await localtree.run(async () => { throw new Error("callback failed"); }); }
-catch (error) {
-  console.log(JSON.stringify(error.errors.map(item => ({
-    message: item.message,
-    errors: item.errors?.map(failure => failure.message),
-  }))));
-}
-`,
-      { hooks: { shutdown: "exit 4" } },
-    );
-
-    const output = await f.execute();
-    const errors = Schema.decodeUnknownSync(Schema.Array(Schema.Unknown))(
-      JSON.parse(output.stdout),
-    );
-    expect(errors[0]).toStrictEqual({ message: "callback failed" });
-    const expectedMessage: unknown = expect.stringContaining("Shutdown hook exited 4");
-    expect(errors[1]).toMatchObject({
-      errors: ["Shutdown hook exited 4"],
-      message: expectedMessage,
+    const { project } = await setup({ hooks: { shutdown: "exit 4" } });
+    const failure = new Error("callback failed");
+    await expect(
+      project.run(() => {
+        throw failure;
+      }),
+    ).rejects.toMatchObject({
+      errors: [
+        failure,
+        {
+          message: expect.stringContaining("Shutdown hook exited 4"),
+          errors: [{ message: "Shutdown hook exited 4" }],
+        },
+      ],
     });
   }, 25_000);
 
@@ -638,18 +584,14 @@ process.exit(0);
   }, 25_000);
 
   it("builds independent instances without a config file and keeps overrides invocation-local", async () => {
-    const f = await fixture(`
-const { rm } = await import("node:fs/promises");
-await rm("package.json");
-const first = new Localtree().name("first").extend({run: "exit 3"});
-const override = await first.run("exit 7");
-const original = await first.run();
-const second = await new Localtree().name("second").run("exit 5");
-console.log(JSON.stringify([override.code, original.code, second.code]));
-`);
-
-    const output = await f.execute();
-    expect(JSON.parse(output.stdout)).toStrictEqual([7, 3, 5]);
+    const { root, project } = await setup();
+    await rm(path.join(root, "package.json"));
+    const first = project.name("first").extend({ run: "exit 3" });
+    await expect(first.run("exit 7")).resolves.toEqual({ code: 7 });
+    await expect(first.run()).resolves.toEqual({ code: 3 });
+    await expect(new Api.Localtree(root).name("second").run("exit 5")).resolves.toEqual({
+      code: 5,
+    });
   }, 25_000);
 
   it("starts sessions from inline ESM scripts without inheriting entrypoint flags", async () => {

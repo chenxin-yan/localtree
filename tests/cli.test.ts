@@ -127,7 +127,7 @@ describe("cli", () => {
     expect(await readFile(configFile, "utf8")).toBe('{"name":"keep"}');
   }, 15_000);
 
-  it("runs the selected profile's command with its environment", async () => {
+  it("runs the selected profile with its environment and preserves partial output", async () => {
     const root = await createGitRepo();
     await writeConfig(root, {
       name: "project",
@@ -136,10 +136,13 @@ describe("cli", () => {
         preview: { env: { MODE: "preview" }, run: "node serve.cjs" },
       },
     });
-    await writeFile(path.join(root, "serve.cjs"), "console.log(process.env.MODE)");
+    await writeFile(
+      path.join(root, "serve.cjs"),
+      String.raw`process.stdout.write(process.env.MODE + "\npartial")`,
+    );
     const result = await invoke(["start", "preview"], root);
     expect(result.exitCode, result.stderr).toBe(0);
-    expect(result.stdout).toBe("preview");
+    expect(result.stdout).toBe("preview\npartial");
   });
 
   it("checks a named profile without running it", async () => {
