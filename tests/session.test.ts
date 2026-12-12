@@ -86,7 +86,7 @@ describe("session", () => {
     const release = await acquire(a);
 
     try {
-      // The simultaneous-start test exercises the full retry window. Check the live lock directly here.
+      // Both names must resolve to the same lock before either owner publishes a journal.
       expect((await stat(`${b.lockTarget}.lock`)).isDirectory()).toBe(true);
     } finally {
       await release();
