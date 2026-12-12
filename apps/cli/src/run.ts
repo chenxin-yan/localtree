@@ -1,0 +1,36 @@
+import type { Scope } from "effect";
+import { Effect } from "effect";
+
+import { createUI } from "@localtree/cli/ui/index";
+import type { Command } from "@localtree/cli/ui/index";
+import { exec, script, start, status, stop } from "@localtree/core/actions";
+import { doctor } from "@localtree/core/doctor";
+import { list, prune, stopAll } from "@localtree/core/sessions";
+import type { UI } from "@localtree/support/ui";
+import { Silent, Terminal } from "@localtree/support/ui";
+
+export const actions = { doctor, exec, list, prune, script, start, status, stop, stopAll };
+
+export async function run(
+  command: Command | "exec" | "run",
+  action: Effect.Effect<number, Error, UI | Scope.Scope>,
+  verbose = false,
+) {
+  const passthrough = command === "exec" || command === "run";
+  const ui = passthrough ? Silent : createUI(command, verbose);
+  const program = action.pipe(Effect.scoped, Effect.provideService(Terminal, ui));
+  process.exitCode = await Effect.runPromise(
+    passthrough
+      ? program
+      : program.pipe(
+          Effect.match({
+            onFailure(error) {
+              ui.error(error.message);
+              ui.end(`localtree ${command} failed.`, "error");
+              return 1;
+            },
+            onSuccess: (code) => code,
+          }),
+        ),
+  );
+}
