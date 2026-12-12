@@ -5,20 +5,22 @@ import type { TestSpecification } from "vite-plus/test/node";
 
 // Approximate Windows durations in seconds. Only process-heavy suites need a hint.
 const Seconds = new Map([
-  ["cli", 15],
-  ["services/profile", 14],
+  ["lifecycle/hooks", 20],
+  ["lifecycle/registry", 20],
+  ["lifecycle/compose", 15],
+  ["lifecycle/recovery", 15],
+  ["lifecycle/session", 14],
+  ["services/profile", 13],
   ["services/start", 13],
-  ["lifecycle/session", 12],
-  ["api/builder", 12],
+  ["cli/commands", 12],
+  ["cli/output", 12],
+  ["api/recovery", 12],
   ["api/exec", 10],
   ["api/run", 10],
-  ["api/recovery", 10],
-  ["lifecycle/compose", 10],
-  ["services/scripts", 9],
-  ["lifecycle/registry", 9],
-  ["lifecycle/ownership", 8],
-  ["lifecycle/recovery", 8],
-  ["lifecycle/hooks", 8],
+  ["api/builder", 9],
+  ["lifecycle/ownership", 9],
+  ["lifecycle/shutdown", 9],
+  ["services/scripts", 8],
 ]);
 
 function duration(file: TestSpecification) {
@@ -39,6 +41,12 @@ export class BalancedSequencer extends BaseSequencer {
     const ordered = files.toSorted(
       (a, b) => duration(b) - duration(a) || a.moduleId.localeCompare(b.moduleId),
     );
-    return ordered.filter((_, index) => index % shard.count === shard.index - 1);
+    const loads = Array.from({ length: shard.count }, () => 0);
+    return ordered.filter((file) => {
+      const lightest = Math.min(...loads);
+      const index = loads.indexOf(lightest);
+      loads[index] = lightest + duration(file);
+      return index === shard.index - 1;
+    });
   }
 }

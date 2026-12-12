@@ -95,12 +95,24 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/6, 2/6, 3/6, 4/6, 5/6, 6/6, proxy]
+        shard: [1/7, 2/7, 3/7, 4/7, 5/7, 6/7, 7/7, proxy]
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      # Use the hosted tool cache directly to avoid starting npm and Yarn for version probes.
+      - name: Find preinstalled Node.js 24
+        id: installed
+        run: |
+          $node = Get-Item -ErrorAction SilentlyContinue "$env:RUNNER_TOOL_CACHE/node/24.*/x64/node.exe" |
+            Sort-Object { [version]$_.Directory.Parent.Name } -Descending |
+            Select-Object -First 1
+          if ($node) {
+            $node.DirectoryName >> $env:GITHUB_PATH
+            "version=$(& $node.FullName --version)" >> $env:GITHUB_OUTPUT
+          }
       - uses: actions/setup-node@v7
+        if: steps.installed.outputs.version == ''
         id: node
         with:
           node-version: 24
@@ -115,18 +127,17 @@ jobs:
           path: dist
           key: >-
             verified-${{ runner.os }}-${{ runner.arch }}-${{ matrix.shard }}-${{
-            steps.node.outputs.node-version }}-${{
+            steps.installed.outputs.version || steps.node.outputs.node-version }}-${{
               hashFiles('apps/*/src/**', 'packages/*/src/**', 'tests/**', 'scripts/**', 'package.json',
               'apps/*/package.json', 'packages/*/package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', 'tsconfig.json',
               'vite.config.ts', '.github/workflows/check.yml') }}
-      # Install the pinned binary directly and cache it alongside the pnpm store.
+      # Restoring thousands of store files on Windows costs more than a frozen install.
       - if: steps.verified.outputs.cache-hit != 'true'
         uses: pnpm/setup@v3
         with:
-          cache: true
-          save-cache: ${{ matrix.shard == 'proxy' }}
           require-lockfile: true
       - if: steps.verified.outputs.cache-hit != 'true'
+        shell: cmd
         run: pnpm build
       - name: Test cold Portless startup and shutdown on Windows
         if: matrix.shard == 'proxy' && steps.verified.outputs.cache-hit != 'true'
@@ -137,6 +148,7 @@ jobs:
           $env:PATH = "$tools\node_modules\.bin;$env:PATH"
           pnpm test:proxy
       - if: matrix.shard != 'proxy' && steps.verified.outputs.cache-hit != 'true'
+        shell: cmd
         run: pnpm test --maxWorkers=2 --shard=${{ matrix.shard }}
         env:
           LOCALTREE_TEST_CLI: dist/cli.js
