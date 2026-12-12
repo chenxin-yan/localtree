@@ -143,13 +143,17 @@ jobs:
       # Share the pinned pnpm executable and store. Only the proxy job saves them.
       - if: steps.verified.outputs.cache-hit != 'true'
         uses: pnpm/setup@v3
+        # Runtime tests use the prebuilt binaries and don't need local Git hooks.
+        env:
+          pnpm_config_ignore_scripts: "true"
         with:
           cache: true
           save-cache: ${{ matrix.shard == 'proxy' }}
           require-lockfile: true
       - if: steps.verified.outputs.cache-hit != 'true'
         shell: cmd
-        run: pnpm build
+        # Linux and macOS already build the declarations.
+        run: pnpm build --no-dts
       - name: Test cold Portless startup and shutdown on Windows
         if: matrix.shard == 'proxy' && steps.verified.outputs.cache-hit != 'true'
         run: |
