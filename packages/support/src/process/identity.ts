@@ -5,6 +5,7 @@ import { Schema } from "effect";
 import { capture } from "@localtree/support/process/capture";
 import { Group } from "@localtree/support/process/group";
 import { alive } from "@localtree/support/process/signals";
+import { inspectWindows } from "@localtree/support/process/windows";
 import { errno } from "@localtree/support/utils/error";
 
 export const IdentitySchema = Schema.Struct({
@@ -79,15 +80,10 @@ async function get(pid: number): Promise<Identity> {
 
   // Windows exposes creation ticks. Other platforms use the start time from ps.
   const startToken = Group.isWindows
-    ? await query("powershell.exe", [
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().Ticks`,
-      ])
+    ? await inspectWindows(pid).catch(() => undefined)
     : await query("ps", ["-p", String(pid), "-o", "lstart="]);
 
-  if (startToken) {
+  if (startToken && (!Group.isWindows || /^\d+$/u.test(startToken))) {
     return { pid, startToken };
   }
 

@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { capture } from "@localtree/support/process/capture";
 import { alive } from "@localtree/support/process/signals";
+import { inspectWindows } from "@localtree/support/process/windows";
 import { errno } from "@localtree/support/utils/error";
 import { poll } from "@localtree/support/utils/poll";
 
@@ -26,9 +27,6 @@ export interface Root {
 
 export const TerminationGraceMs = 2000;
 const ExitPoll = { every: 25, timeout: TerminationGraceMs };
-
-// Exclude System and Idle because CIM does not report their creation times.
-const ListProcesses = `Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate | ForEach-Object { if ($_.CreationDate) { "$($_.ProcessId) $($_.ParentProcessId) $([DateTimeOffset]::new($_.CreationDate).ToUnixTimeMilliseconds())" } }`;
 
 function taskkill(): string {
   const root = process.env.SystemRoot ?? process.env.windir;
@@ -55,21 +53,22 @@ async function tree(root: Root): Promise<Array<number>> {
     return [];
   }
 
-  const stdout = await capture("powershell.exe", [
-    "-NoProfile",
-    "-NonInteractive",
-    "-Command",
-    ListProcesses,
-  ]);
-
+  const stdout = await inspectWindows("tree");
   const processes = stdout
-    .split(/\r?\n/u)
-    .map((line) => line.trim().split(" ").map(Number))
-    .flatMap(([pid, parent, created]) =>
-      pid !== undefined && parent !== undefined && created !== undefined && pid !== parent
-        ? [{ created, parent, pid }]
-        : [],
-    );
+    .split(";")
+    .map((line) => {
+      const [pid, parent, created] = line.split(" ").map(Number);
+      if (
+        pid === undefined ||
+        parent === undefined ||
+        created === undefined ||
+        ![pid, parent, created].every(Number.isSafeInteger)
+      ) {
+        throw new Error("Invalid Windows process listing");
+      }
+      return { created, parent, pid };
+    })
+    .filter(({ pid, parent }) => pid !== parent);
 
   const leader = processes.find((entry) => entry.pid === root.pid && entry.created >= since);
   const visited = new Set([root.pid]);

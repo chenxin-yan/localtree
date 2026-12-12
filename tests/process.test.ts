@@ -9,6 +9,7 @@ import { execa } from "execa";
 import { describe, expect, it } from "vite-plus/test";
 
 import { inherit } from "@localtree/support/process/env";
+import { Group } from "@localtree/support/process/group";
 import { Identity } from "@localtree/support/process/identity";
 import { run } from "@localtree/support/process/run";
 import { createTempDir } from "@tests/helpers";
@@ -39,6 +40,40 @@ describe("process", () => {
         matchesSelf: true,
         matchesStale: false,
       });
+    },
+  );
+
+  it.runIf(process.platform === "win32")(
+    "keeps concurrent Windows identity and tree checks separate and observes child exit",
+    async () => {
+      const since = Date.now();
+      const child = spawn(process.execPath, ["-e", "process.stdin.resume()"], {
+        windowsHide: true,
+      });
+      const exited = once(child, "exit");
+      try {
+        await once(child, "spawn");
+        const pid = child.pid;
+        assert.ok(pid);
+        const root = { pid, since };
+        const [owner, members, current] = await Promise.all([
+          Identity.get(process.pid),
+          Group.tree(root),
+          Identity.get(pid),
+        ]);
+        expect(owner.startToken).toMatch(/^\d+$/u);
+        expect(members).toEqual([pid]);
+        expect(current.startToken).toMatch(/^\d+$/u);
+        expect(current.startToken).not.toBe(owner.startToken);
+        child.stdin.end();
+        await exited;
+        await expect(Identity.get(pid)).resolves.toEqual({ pid });
+        await expect(Group.tree(root)).resolves.toEqual([]);
+        await expect(Identity.matches(owner)).resolves.toBe(true);
+      } finally {
+        child.kill();
+        await exited;
+      }
     },
   );
 
