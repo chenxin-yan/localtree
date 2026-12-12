@@ -5,7 +5,6 @@ import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
-import { execa } from "execa";
 import { describe, expect, it } from "vite-plus/test";
 
 import { inherit } from "@localtree/support/process/env";
@@ -15,33 +14,14 @@ import { run } from "@localtree/support/process/run";
 import { createTempDir } from "@tests/helpers";
 
 describe("process", () => {
-  it.skipIf(process.platform === "win32")(
-    "uses creation time rather than PID alone in the macOS identity path",
-    async () => {
-      const { stdout } = await execa(process.execPath, [
-        "--import",
-        "tsx",
-        "--input-type=module",
-        "-e",
-        `
-      Object.defineProperty(process, "platform", { value: "darwin" });
-      const { Identity } = await import("./packages/support/src/process/identity.ts");
-      const identity = await Identity.get(process.pid);
-      console.log(JSON.stringify({
-        hasToken: Boolean(identity.startToken),
-        matchesSelf: await Identity.matches(identity),
-        matchesStale: await Identity.matches({ ...identity, startToken: "old-process" }),
-      }));
-    `,
-      ]);
-
-      expect(JSON.parse(stdout)).toStrictEqual({
-        hasToken: true,
-        matchesSelf: true,
-        matchesStale: false,
-      });
-    },
-  );
+  it("requires the original start token even when the PID is live", async () => {
+    const identity = await Identity.get(process.pid);
+    expect(identity.startToken).toMatch(/\S/u);
+    await expect(Identity.matches(identity)).resolves.toBe(true);
+    await expect(Identity.matches({ pid: process.pid, startToken: "old-process" })).resolves.toBe(
+      false,
+    );
+  });
 
   it.runIf(process.platform === "win32")(
     "keeps concurrent Windows identity and tree checks separate and observes child exit",

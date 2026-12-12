@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { capture } from "@localtree/support/process/capture";
 import { alive } from "@localtree/support/process/signals";
-import { inspectWindows } from "@localtree/support/process/windows";
+import { inspectWindows, selectWindowsTree } from "@localtree/support/process/windows";
 import { errno } from "@localtree/support/utils/error";
 import { poll } from "@localtree/support/utils/poll";
 
@@ -42,10 +42,6 @@ function isRunning(root: Root): boolean {
   return alive(root.pid);
 }
 
-/**
- * Live members of a Windows process tree, found by parent PID. A member must be created after its
- * parent and after `since`, so a recycled PID never joins the tree.
- */
 async function tree(root: Root): Promise<Array<number>> {
   const { since } = root;
 
@@ -53,40 +49,7 @@ async function tree(root: Root): Promise<Array<number>> {
     return [];
   }
 
-  const stdout = await inspectWindows("tree");
-  const processes = stdout
-    .split(";")
-    .map((line) => {
-      const [pid, parent, created] = line.split(" ").map(Number);
-      if (
-        pid === undefined ||
-        parent === undefined ||
-        created === undefined ||
-        ![pid, parent, created].every(Number.isSafeInteger)
-      ) {
-        throw new Error("Invalid Windows process listing");
-      }
-      return { created, parent, pid };
-    })
-    .filter(({ pid, parent }) => pid !== parent);
-
-  const leader = processes.find((entry) => entry.pid === root.pid && entry.created >= since);
-  const visited = new Set([root.pid]);
-
-  const descend = (pid: number, created: number): Array<number> =>
-    processes
-      .filter(
-        (entry) => entry.parent === pid && entry.created >= created && !visited.has(entry.pid),
-      )
-      .flatMap((entry) => {
-        visited.add(entry.pid);
-
-        return [entry.pid, ...descend(entry.pid, entry.created)];
-      });
-
-  const descendants = descend(root.pid, leader?.created ?? since);
-
-  return leader ? [leader.pid, ...descendants] : descendants;
+  return selectWindowsTree(root.pid, since, await inspectWindows("tree"));
 }
 
 /** Force-ends a Windows tree. Resolves to the PIDs that were targeted. */

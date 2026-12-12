@@ -88,3 +88,42 @@ export function inspectWindows(query: number | "tree") {
   inspect ??= start();
   return inspect(query);
 }
+
+/** A descendant must be at least as new as its parent and the recorded start bound.
+ * If the leader exited, the bound still excludes children of an earlier owner of the PID.
+ */
+export function selectWindowsTree(leaderPid: number, since: number, stdout: string): Array<number> {
+  const processes = stdout
+    .split(";")
+    .map((line) => {
+      const [pid, parent, created] = line.split(" ").map(Number);
+      if (
+        pid === undefined ||
+        parent === undefined ||
+        created === undefined ||
+        ![pid, parent, created].every(Number.isSafeInteger)
+      ) {
+        throw new Error("Invalid Windows process listing");
+      }
+      return { created, parent, pid };
+    })
+    .filter(({ pid, parent }) => pid !== parent);
+
+  const leader = processes.find((entry) => entry.pid === leaderPid && entry.created >= since);
+  const visited = new Set([leaderPid]);
+
+  const descend = (pid: number, created: number): Array<number> =>
+    processes
+      .filter(
+        (entry) => entry.parent === pid && entry.created >= created && !visited.has(entry.pid),
+      )
+      .flatMap((entry) => {
+        visited.add(entry.pid);
+
+        return [entry.pid, ...descend(entry.pid, entry.created)];
+      });
+
+  const descendants = descend(leaderPid, leader?.created ?? since);
+
+  return leader ? [leader.pid, ...descendants] : descendants;
+}
