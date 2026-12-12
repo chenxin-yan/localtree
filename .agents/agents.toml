@@ -1,0 +1,8 @@
+agents = ["codex", "claude-code", "antigravity"]
+
+[skills]
+git-conventions = "gerardbalaoro/skills"
+typescript-standards = "gerardbalaoro/skills"
+writing-documentation = "gerardbalaoro/skills"
+testing = "gerardbalaoro/skills"
+writing-changesets = "./skills/writing-changesets"

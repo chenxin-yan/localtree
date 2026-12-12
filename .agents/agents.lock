@@ -1,0 +1,12 @@
+{
+  "extends": {},
+  "mcp": {},
+  "skills": [
+    "git-conventions",
+    "testing",
+    "typescript-standards",
+    "writing-changesets",
+    "writing-documentation"
+  ],
+  "version": 1
+}
