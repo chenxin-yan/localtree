@@ -24,14 +24,18 @@ jobs:
         run:
           echo "pending=${{ hashFiles('CHANGELOG.md', '.changeset/*.md', '!.changeset/README.md') !=
           '' }}" >> "$GITHUB_OUTPUT"
-      - uses: pnpm/action-setup@v6
       - &setup-node
         uses: actions/setup-node@v7
         id: node
         with:
           node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+          package-manager-cache: false
+      - &install
+        uses: pnpm/setup@v3
+        with:
+          cache: true
+          require-lockfile: true
+          save-cache: ${{ github.job != 'live' }}
       - run: pnpm check:changesets
       - &vite-cache
         name: Cache Vite+ tasks
@@ -39,26 +43,18 @@ jobs:
         uses: actions/cache@v6
         with:
           path: node_modules/.vite/task-cache
-          # setup-node's key includes the OS, architecture, package manager, and lockfile hash.
           key: >-
-            vite-task-${{ github.job }}-${{ steps.node.outputs.cache-primary-key }}-${{
-            steps.node.outputs.node-version }}-${{ github.run_id }}-${{ github.run_attempt }}
+            vite-task-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('pnpm-lock.yaml') }}-${{ steps.node.outputs.node-version }}-${{ github.run_id
+            }}-${{ github.run_attempt }}
           restore-keys:
-            vite-task-${{ github.job }}-${{ steps.node.outputs.cache-primary-key }}-${{
-            steps.node.outputs.node-version }}-
+            vite-task-${{ github.job }}-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('pnpm-lock.yaml') }}-${{ steps.node.outputs.node-version }}-
       - run: pnpm exec vp run --cache check
-
-  linux:
-    name: test (ubuntu-latest)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - *setup-node
-      - run: pnpm install --frozen-lockfile
-      - *vite-cache
-      - run: pnpm exec vp run --cache ci:platform
+      - &platform
+        run: pnpm exec vp run --cache ci:platform
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
 
   # The live Compose tests require Linux containers.
   live:
@@ -66,12 +62,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
       - *setup-node
-      - run: pnpm install --frozen-lockfile
+      - *install
       - *vite-cache
       - run: pnpm exec vp run --cache build
       - name: Test Compose, Portless routing, and environment runners
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
         run: >-
           pnpm exec vp run ci:exec --package=portless@0.18.1 --package=vite@8.4.2
           --package=varlock@1.26.0 --package=@dotenvx/dotenvx@2.38.2 --package=bun@1.4.5 -- pnpm
@@ -83,11 +80,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
       - *setup-node
-      - run: pnpm install --frozen-lockfile
+      - *install
       - *vite-cache
-      - run: pnpm exec vp run --cache ci:platform
+      - *platform
 
   windows:
     name: test (windows-latest, shard ${{ matrix.shard }})
@@ -95,7 +91,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8, proxy]
+        shard: [1/4, 2/4, 3/4, 4/4, proxy]
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -167,3 +163,4 @@ jobs:
         run: pnpm test --maxWorkers=2 --shard=${{ matrix.shard }}
         env:
           LOCALTREE_TEST_CLI: dist/cli.js
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
