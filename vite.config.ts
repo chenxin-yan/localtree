@@ -29,7 +29,7 @@ export default defineConfig({
     // agentsrc verifies the downloaded files against the lockfile.
     ignorePatterns: ["**/.agents/**", "**/skills-lock.json"],
     printWidth: 100,
-    sortImports: { internalPattern: ["@localtree/", "@tests/"] },
+    sortImports: { internalPattern: ["@localtree/", "@scripts/", "@tests/"] },
     proseWrap: "always",
   },
   lint: {
@@ -40,6 +40,7 @@ export default defineConfig({
   },
   staged: {
     "*": "vp check --fix",
+    ".changeset/*.md": "tsx scripts/changesets/index.ts check",
   },
   resolve: { tsconfigPaths: true },
   run: {

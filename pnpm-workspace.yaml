@@ -1,4 +1,6 @@
 packages:
+  # Changesets needs the publishable root package in the workspace list.
+  - "."
   - apps/*
   - packages/*
 

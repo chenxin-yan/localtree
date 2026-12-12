@@ -1,0 +1,57 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check
+    uses: ./.github/workflows/check.yml
+
+  publish:
+    name: Publish
+    if: github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Mint release app token
+        # The initial push has no release notes and must not publish the starting version.
+        if: hashFiles('CHANGELOG.md', '.changeset/*.md', '!.changeset/README.md') != ''
+        id: release-app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Create version PR or publish npm package and GitHub release
+        if: steps.release-app.outcome == 'success'
+        uses: changesets/action@v2.1.2
+        with:
+          github-token: ${{ steps.release-app.outputs.token }}
+          version-script: pnpm run version-packages
+          publish-script: pnpm run release
+          pr-title: "chore: release localtree"
+          commit-message: "chore: release localtree"

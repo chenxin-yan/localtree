@@ -10,10 +10,11 @@
     "resolveJsonModule": true,
     "outDir": "dist",
     "paths": {
+      "@scripts/*": ["./scripts/*"],
       "@tests/*": ["./tests/*"]
     },
     "lib": ["ES2024", "ESNext.Array", "ESNext.Disposable", "ESNext.Error"],
     "types": ["node"]
   },
-  "include": ["apps/*/src", "packages/*/src", "tests", "vite.config.ts"]
+  "include": ["apps/*/src", "packages/*/src", "scripts", "tests", "vite.config.ts"]
 }
