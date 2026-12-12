@@ -8,7 +8,7 @@ const Seconds = new Map([
   ["lifecycle/hooks", 20],
   ["lifecycle/registry", 23],
   ["lifecycle/compose", 15],
-  ["lifecycle/recovery", 11],
+  ["lifecycle/recovery", 14],
   ["lifecycle/session", 14],
   ["services/profile", 7],
   ["services/start", 13],
