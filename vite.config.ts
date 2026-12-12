@@ -2,6 +2,7 @@ import cloudflare from "@cloudflare/oxlint-config/vite-plus";
 import { defineConfig } from "vite-plus";
 
 import { Licenses } from "./scripts/licenses";
+import { BalancedSequencer } from "./scripts/shards";
 
 // c12 loads these optional peers only for configurations that need them.
 const OptionalLoaders = ["dotenv", "giget", "jiti"];
@@ -57,6 +58,7 @@ export default defineConfig({
   },
   test: {
     include: ["tests/**/*.test.ts"],
+    sequence: { sequencer: BalancedSequencer },
     // Windows process ownership and cleanup checks launch PowerShell.
     testTimeout: process.platform === "win32" ? 15_000 : 5000,
     // Keep child process output stable when vp run forces terminal colors.

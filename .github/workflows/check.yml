@@ -3,6 +3,10 @@ name: Check
 on:
   pull_request:
   workflow_call:
+    outputs:
+      release:
+        description: Whether the checkout has a changelog or pending changesets
+        value: ${{ jobs.check.outputs.release }}
 
 permissions:
   contents: read
@@ -11,8 +15,15 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      release: ${{ steps.release.outputs.pending }}
     steps:
       - uses: actions/checkout@v7
+      - id: release
+        name: Check for release files
+        run:
+          echo "pending=${{ hashFiles('CHANGELOG.md', '.changeset/*.md', '!.changeset/README.md') !=
+          '' }}" >> "$GITHUB_OUTPUT"
       - uses: pnpm/action-setup@v6
       - &setup-node
         uses: actions/setup-node@v7
@@ -30,20 +41,42 @@ jobs:
           path: node_modules/.vite/task-cache
           # setup-node's key includes the OS, architecture, package manager, and lockfile hash.
           key: >-
-            vite-task-${{ steps.node.outputs.cache-primary-key }}-${{
+            vite-task-${{ github.job }}-${{ steps.node.outputs.cache-primary-key }}-${{
             steps.node.outputs.node-version }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys:
-            vite-task-${{ steps.node.outputs.cache-primary-key }}-${{
+            vite-task-${{ github.job }}-${{ steps.node.outputs.cache-primary-key }}-${{
             steps.node.outputs.node-version }}-
       - run: pnpm exec vp run --cache check
+
+  linux:
+    name: test (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - *setup-node
+      - run: pnpm install --frozen-lockfile
+      - *vite-cache
       - run: pnpm exec vp run --cache ci:platform
+
+  # The live Compose tests require Linux containers.
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - *setup-node
+      - run: pnpm install --frozen-lockfile
+      - *vite-cache
+      - run: pnpm exec vp run --cache build
       - name: Test Compose, Portless routing, and environment runners
         run: >-
           pnpm exec vp run ci:exec --package=portless@0.18.1 --package=vite@8.4.2
           --package=varlock@1.26.0 --package=@dotenvx/dotenvx@2.38.2 --package=bun@1.4.5 -- pnpm
-          test:live
+          test:live --maxWorkers=2
 
-  # The live Compose tests require Linux containers.
   macos:
     name: test (macos-latest)
     runs-on: ${{ vars.CI_RUNNER == 'groundbox' && 'groundbox-macos-6vcpu' || 'macos-latest' }}
@@ -62,7 +95,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/2, 2/2]
+        shard: [1/6, 2/6, 3/6, 4/6, 5/6, 6/6, proxy]
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -73,7 +106,7 @@ jobs:
           node-version: 24
           package-manager-cache: false
       # Run vp test in the runner's native environment. Windows process probes time out
-      # inside the cached task. Save the build only after both test steps succeed.
+      # inside the cached task. Cache each shard only after its tests succeed.
       - name: Reuse a verified Windows build
         id: verified
         if: github.event_name != 'workflow_dispatch'
@@ -91,18 +124,19 @@ jobs:
         uses: pnpm/setup@v3
         with:
           cache: true
+          save-cache: ${{ matrix.shard == 'proxy' }}
           require-lockfile: true
       - if: steps.verified.outputs.cache-hit != 'true'
         run: pnpm build
       - name: Test cold Portless startup and shutdown on Windows
-        if: matrix.shard == '1/2' && steps.verified.outputs.cache-hit != 'true'
+        if: matrix.shard == 'proxy' && steps.verified.outputs.cache-hit != 'true'
         run: |
           $tools = Join-Path $env:RUNNER_TEMP "portless"
           npm install --prefix $tools --no-audit --no-fund portless@0.18.1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:PATH = "$tools\node_modules\.bin;$env:PATH"
           pnpm test:proxy
-      - if: steps.verified.outputs.cache-hit != 'true'
+      - if: matrix.shard != 'proxy' && steps.verified.outputs.cache-hit != 'true'
         run: pnpm test --maxWorkers=2 --shard=${{ matrix.shard }}
         env:
           LOCALTREE_TEST_CLI: dist/cli.js
