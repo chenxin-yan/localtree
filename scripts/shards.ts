@@ -5,26 +5,28 @@ import type { TestSpecification } from "vite-plus/test/node";
 
 // Approximate Windows durations in seconds. Only process-heavy suites need a hint.
 const Seconds = new Map([
-  ["lifecycle/hooks", 20],
-  ["lifecycle/registry", 23],
-  ["lifecycle/compose", 15],
-  ["lifecycle/recovery", 14],
-  ["lifecycle/session", 14],
-  ["services/profile", 7],
-  ["services/start", 13],
-  ["cli/commands", 12],
-  ["cli/output", 12],
-  ["api/recovery", 9],
-  ["api/exec", 10],
-  ["api/run", 10],
+  ["lifecycle/hooks", 17],
+  ["lifecycle/registry", 22],
+  ["lifecycle/compose", 19],
+  ["lifecycle/recovery", 8],
+  ["lifecycle/session", 16],
+  ["services/profile", 8],
+  ["services/start", 12],
+  ["cli/commands", 13],
+  ["cli/output", 10],
+  ["api/recovery", 10],
+  ["api/exec", 15],
+  ["api/run", 16],
   ["api/builder", 9],
   ["lifecycle/ownership", 3],
-  ["lifecycle/shutdown", 9],
-  ["services/scripts", 8],
-  ["process", 4],
-  ["session", 3],
-  ["config", 2],
+  ["lifecycle/shutdown", 5],
+  ["services/scripts", 6],
+  ["process", 2],
+  ["workspace", 2],
 ]);
+
+// The separate cold proxy step occupies both Windows workers for about ten seconds.
+const ProxyWeight = 2 * 10;
 
 function duration(file: TestSpecification) {
   const name = path
@@ -49,7 +51,10 @@ export class BalancedSequencer extends BaseSequencer {
     const ordered = files.toSorted(
       (a, b) => duration(b) - duration(a) || a.moduleId.localeCompare(b.moduleId),
     );
-    const loads = Array.from({ length: shard.count }, () => 0);
+    const proxy = process.env.LOCALTREE_TEST_PROXY_SHARD;
+    const loads = Array.from({ length: shard.count }, (_, index) =>
+      proxy === `${index + 1}/${shard.count}` ? ProxyWeight : 0,
+    );
     return ordered.filter((file) => {
       const lightest = Math.min(...loads);
       const index = loads.indexOf(lightest);

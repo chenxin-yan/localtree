@@ -91,7 +91,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/5, 2/5, 3/5, 4/5, 5/5, proxy]
+        shard: [1/4, 2/4, 3/4, &proxy 4/4]
+    env:
+      # All shards account for the extra step when partitioning the suite.
+      LOCALTREE_TEST_PROXY_SHARD: *proxy
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -140,7 +143,7 @@ jobs:
               hashFiles('apps/*/src/**', 'packages/*/src/**', 'tests/**', 'scripts/**', 'package.json',
               'apps/*/package.json', 'packages/*/package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', 'tsconfig.json',
               'vite.config.ts', '.github/workflows/check.yml') }}
-      # Share the pinned pnpm executable and store. Only the proxy job saves them.
+      # Share the pinned pnpm executable and store with a single cache writer.
       - if: steps.verified.outputs.cache-hit != 'true'
         uses: pnpm/setup@v3
         # Runtime tests use the prebuilt binaries and don't need local Git hooks.
@@ -148,23 +151,24 @@ jobs:
           pnpm_config_ignore_scripts: "true"
         with:
           cache: true
-          save-cache: ${{ matrix.shard == 'proxy' }}
+          save-cache: ${{ matrix.shard == env.LOCALTREE_TEST_PROXY_SHARD }}
           require-lockfile: true
       - if: steps.verified.outputs.cache-hit != 'true'
+        id: build
         shell: cmd
         # Linux and macOS already build the declarations.
         run: pnpm build --no-dts
-      - name: Test cold Portless startup and shutdown on Windows
-        if: matrix.shard == 'proxy' && steps.verified.outputs.cache-hit != 'true'
-        run: |
-          $tools = Join-Path $env:RUNNER_TEMP "portless"
-          npm install --prefix $tools --no-audit --no-fund portless@0.18.1
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $env:PATH = "$tools\node_modules\.bin;$env:PATH"
-          pnpm test:proxy
-      - if: matrix.shard != 'proxy' && steps.verified.outputs.cache-hit != 'true'
+      - if: steps.verified.outputs.cache-hit != 'true'
         shell: cmd
         run: pnpm test --maxWorkers=2 --shard=${{ matrix.shard }}
         env:
           LOCALTREE_TEST_CLI: dist/cli.js
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
+      - name: Test cold Portless startup and shutdown on Windows
+        if: >-
+          !cancelled() && steps.build.outcome == 'success' && matrix.shard ==
+          env.LOCALTREE_TEST_PROXY_SHARD
+        shell: cmd
+        run: npm exec --yes --package=portless@0.18.1 -- pnpm test:proxy
+        env:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
