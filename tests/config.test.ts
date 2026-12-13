@@ -42,6 +42,13 @@ describe("configuration", () => {
     expect(config.env).toStrictEqual({ ONE: "one", TWO: "two" });
   });
 
+  it("discovers configuration under .config when the root has no config file", async () => {
+    const root = await createTempDir();
+    await mkdir(path.join(root, ".config"));
+    await writeFile(path.join(root, ".config", "localtree.json"), JSON.stringify(base));
+    await expect(Effect.runPromise(load(root))).resolves.toMatchObject(base);
+  });
+
   it("merges programmatic extensions by key and replaces Compose configuration", async () => {
     const root = await createTempDir();
     await writeConfig(root, {

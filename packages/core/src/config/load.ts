@@ -1,8 +1,6 @@
-import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
-import { loadConfig } from "c12";
 import { Data, Effect, Schema } from "effect";
 
 import { resolve } from "@localtree/core/config/merge";
@@ -31,38 +29,67 @@ const Validation = {
 } as const;
 
 const decodeExtension = Schema.decodeUnknownEffect(ExtensionSchema, Validation);
+const decodeJsonExtension = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(ExtensionSchema),
+  Validation,
+);
 const decodeConfig = Schema.decodeUnknownEffect(ConfigSchema, Validation);
+
+function readOptional(file: string) {
+  return Effect.tryPromise({
+    try: () => readFile(file, "utf8"),
+    catch: toError,
+  }).pipe(
+    Effect.catchIf(
+      (error) => errno(error, "ENOENT"),
+      () => Effect.succeed(undefined),
+    ),
+  );
+}
+
+function loadWithC12(cwd: string, configFile?: string) {
+  return Effect.tryPromise({
+    try: async () => {
+      const { loadConfig } = await import("c12");
+      const { config } = await loadConfig<Extension>({
+        cwd,
+        configFile,
+        dotenv: false,
+        name: "localtree",
+        packageJson: false,
+        rcFile: false,
+      });
+      return config;
+    },
+    catch: toError,
+  }).pipe(Effect.flatMap((config) => decodeExtension(config)));
+}
+
+const readConfig = Effect.fn("Config.read")(function* (root: string) {
+  const json = yield* readOptional(path.join(root, ConfigFilename));
+  if (json !== undefined) {
+    // Leave c12 directives such as "extends" and non-standard JSON to the original loader.
+    return yield* decodeJsonExtension(json).pipe(
+      Effect.catch(() => loadWithC12(root, ConfigFilename)),
+    );
+  }
+
+  // c12 also looks under .config. Let it resolve ambiguous or unreadable directories.
+  const files = yield* Effect.promise(() => readdir(root).catch(() => undefined));
+  if (files && !files.some((name) => /^(?:localtree\.config(?:\.|$)|\.config$)/iu.test(name))) {
+    return {};
+  }
+  return yield* loadWithC12(root);
+});
 
 export const load = Effect.fn("Config.load")(
   function* (root: string, extension: Extension = {}, profile?: string) {
-    const contents = yield* Effect.tryPromise({
-      try: () => readFile(path.join(root, "package.json"), "utf8"),
-      catch: toError,
-    }).pipe(
-      Effect.catchIf(
-        (error) => errno(error, "ENOENT"),
-        () => Effect.succeed(undefined),
-      ),
-    );
-
+    const contents = yield* readOptional(path.join(root, "package.json"));
     const manifest = contents === undefined ? undefined : yield* decodePackage(contents);
-
-    const { config } = yield* Effect.tryPromise({
-      try: () =>
-        loadConfig<Extension>({
-          cwd: root,
-          configFile: existsSync(path.join(root, ConfigFilename)) ? ConfigFilename : undefined,
-          dotenv: false,
-          name: "localtree",
-          packageJson: false,
-          rcFile: false,
-        }),
-      catch: toError,
-    });
 
     const resolved = yield* resolve(
       yield* decodeExtension(manifest?.localtree ?? {}),
-      yield* decodeExtension(config),
+      yield* readConfig(root),
       yield* decodeExtension(extension),
       profile,
     );
@@ -71,7 +98,7 @@ export const load = Effect.fn("Config.load")(
   Effect.mapError(
     (cause) =>
       new ConfigError({
-        message: `Invalid Localtree configuration. Check ${ConfigFilename} or the localtree field in package.json at the worktree root.\n${cause.message}`,
+        message: `Invalid Localtree configuration. Check ${ConfigFilename} or the localtree field in package.json at the worktree root.\n${toError(cause).message}`,
         cause,
       }),
   ),
