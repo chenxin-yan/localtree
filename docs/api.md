@@ -1,8 +1,10 @@
 # TypeScript API
 
-Install `localtree` in your project with `npm install localtree`. The ESM API and CLI share the same
-session lifecycle. Use `new Localtree()` for an independent builder. Pass a worktree path to select
-a different directory. The named export `localtree` uses the working directory at import time.
+Run `npm install localtree` in your project. For HTTP routing or Docker Compose, also
+[install Portless](../README.md#installation).
+
+Use `new Localtree()` for an independent builder. Pass a worktree path to select a different
+directory. The named export `localtree` uses the working directory at import time.
 
 ## Start and Stop a Session
 
@@ -23,11 +25,12 @@ try {
 }
 ```
 
-`start(command?)` returns a handle after startup. Passing a command overrides `run` for that
-invocation. With `services`, set each command on its service and omit the command argument. The
-handle is returned after configured
+`start()` returns a handle after Compose health checks and configured
 [readiness checks](configuration.md#preparing-a-database-and-waiting-for-services) pass. Services
-without a check may still be warming up. Compose waits for configured health checks.
+without a check may still be starting.
+
+Use `start(command)` to override the top-level `run` for one session. With `services`, set each
+command on its service and call `start()`.
 
 | Handle member | Behavior                                                                       |
 | ------------- | ------------------------------------------------------------------------------ |

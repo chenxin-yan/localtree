@@ -7,6 +7,11 @@
       "command": "pnpm install",
       "icon": "configure",
       "runOnWorktreeCreate": true
+    },
+    {
+      "name": "Install Agent Skills",
+      "command": "pnpm exec arc sync --yes",
+      "icon": "configure"
     }
   ]
 }

@@ -1,0 +1,2 @@
+#!/bin/sh
+arc sync --yes || echo "Could not sync skills. Retry with pnpm exec arc sync." >&2

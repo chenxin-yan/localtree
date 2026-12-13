@@ -35,10 +35,10 @@ Paste this into your coding agent.
 
 ### Manual Installation
 
-| Scope   | Install                                     | Run                   |
-| ------- | ------------------------------------------- | --------------------- |
-| Project | `npm install --save-dev localtree portless` | `npx localtree start` |
-| Global  | `npm install --global localtree portless`   | `localtree start`     |
+| Scope   | Install                                     | Check the Installation |
+| ------- | ------------------------------------------- | ---------------------- |
+| Project | `npm install --save-dev localtree portless` | `npx localtree --help` |
+| Global  | `npm install --global localtree portless`   | `localtree --help`     |
 
 For project installs, prefix the commands below with `npx` or `pnpm exec`. For HTTPS,
 [trust the Portless certificate](https://portless.sh).
@@ -99,10 +99,11 @@ Portless assigns ports automatically for frameworks like Vite. Custom servers mu
 
 ### Wait for Services
 
-For apps that need a database, run an existing migration script with `hooks.prepare` after Compose
-starts and before builds. Set `"ready": { "http": "/health" }` on the API and `"dependsOn": ["api"]`
-on the web app to wait for the API before starting the web server. Workers can signal readiness with
-a [log message](docs/configuration.md#preparing-a-database-and-waiting-for-services).
+To wait for the API before starting the web app, set `"ready": { "http": "/health" }` on the API and
+`"dependsOn": ["api"]` on the web app. Workers can signal readiness with a log message.
+
+For [database migrations](docs/configuration.md#preparing-a-database-and-waiting-for-services), use
+`hooks.prepare`. It runs on every start after Compose is ready and before builds.
 
 ## Package Scripts
 
@@ -185,7 +186,7 @@ The guides ship with the installed CLI and work offline. Add this block to `AGEN
 ## Local Development
 
 Run `localtree status` to find the session and URLs. Reuse a matching session. If idle, run
-`localtree start` in a separate terminal. Use `localtree stop` only for sessions you started.
+`localtree start --detach`. Use `localtree stop` only for sessions you started.
 
 Run `localtree skills` to list guides for the installed version. Start with
 `localtree skills get core` for commands and `localtree skills get config` for settings and startup
