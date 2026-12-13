@@ -17,13 +17,30 @@ const MaxFileSize = 1024 * 1024;
 // Only inspect literal paths in the active scripts. Never expand shell syntax or run an env loader.
 function sources(script: string) {
   const files = new Set<string>();
-  const wrapper = /(?:^|\s)(dotenvx|varlock)\s+run\b/u.exec(script);
-  const args = wrapper ? (script.slice(wrapper.index).split(/\s+--(?:\s|$)/u)[0] ?? "") : "";
-  const overload = wrapper?.[1] === "dotenvx" && /\s(?:--overload|-o)(?:\s|$)/u.test(args);
+  const wrapper = /(?:^|\s)(?:(dotenvx|varlock)\s+run\b|(dotenv)(?=\s+run\b|\s+-))/u.exec(script);
+  const loader = wrapper?.[1] ?? wrapper?.[2];
+  let args = wrapper ? (script.slice(wrapper.index).split(/\s+--(?:\s|$)/u)[0] ?? "") : "";
+  if (loader === "dotenv") {
+    // dotenv run accepts a child command without a -- separator.
+    const tokens = args.trim().split(/\s+/u);
+    let end = tokens[1] === "run" ? 2 : 1;
+    while (tokens[end]?.startsWith("-")) {
+      end += ["-e", "-f", "--file"].includes(tokens[end] ?? "") ? 2 : 1;
+    }
+    args = tokens.slice(0, end).join(" ");
+  }
+  let override: string | undefined;
+  if (loader === "dotenvx" && /\s(?:--overload|-o)(?:\s|$)/u.test(args)) {
+    override = "dotenvx --overload";
+  } else if (loader === "dotenv" && /\s(?:--override|-o)(?:\s|$)/u.test(args)) {
+    override = "dotenv --override";
+  }
   const flags =
-    wrapper?.[1] === "dotenvx"
-      ? /\s(?:--file|--env-file|-f)(?:=|\s+)(\S+)/gu
-      : /\s(?:--path|-p)(?:=|\s+)(\S+)/gu;
+    loader === "varlock"
+      ? /\s(?:--path|-p)(?:=|\s+)(\S+)/gu
+      : loader === "dotenv"
+        ? /\s(?:--file|-f|-e)(?:=|\s+)(\S+)/gu
+        : /\s(?:--file|--env-file|-f)(?:=|\s+)(\S+)/gu;
   for (const [, file] of args.matchAll(flags)) {
     if (file) {
       files.add(file);
@@ -31,7 +48,7 @@ function sources(script: string) {
   }
   if (wrapper && !files.size) {
     files.add(".env");
-    if (wrapper[1] === "varlock") {
+    if (loader === "varlock") {
       files.add(".env.local");
     }
   }
@@ -57,7 +74,7 @@ function sources(script: string) {
     files.add(`.env.${mode}`);
     files.add(`.env.${mode}.local`);
   }
-  return { files, overload };
+  return { files, override };
 }
 
 async function keys(root: string, cwd: string, file: string) {
@@ -126,12 +143,7 @@ export async function environmentWarnings(
       ...GeneratedVariables,
       ...(step === "run" ? reserved : []),
     ]);
-    const { files, overload } = sources(script);
-    if (overload) {
-      warnings.add(
-        `${label} uses dotenvx --overload during ${step}. Remove --overload or -o to keep worktree variables.`,
-      );
-    }
+    const { files, override } = sources(script);
     const collisions = new Set<string>();
     for (const file of files) {
       for (const key of await keys(root, service.cwd, file)) {
@@ -140,9 +152,19 @@ export async function environmentWarnings(
         }
       }
     }
-    if (collisions.size) {
+    const keysInFiles = [...collisions];
+    const names = keysInFiles.join(", ");
+    if (override) {
       warnings.add(
-        `${label} also defines ${[...collisions].join(", ")} in its environment files. Keep the inherited session values to avoid worktree conflicts.`,
+        `${label} uses ${override} during ${step}. This can replace inherited session values.${names ? ` Check the source of ${names}.` : ""}`,
+      );
+    } else if (keysInFiles.some((key) => configured.has(key))) {
+      warnings.add(
+        `${label} also defines ${names} in its environment files. Loaders that preserve inherited values use the session settings. Omit developer defaults from Localtree env.`,
+      );
+    } else if (collisions.size) {
+      warnings.add(
+        `${label} also defines ${names} in its environment files. Keep the inherited session values to avoid worktree conflicts.`,
       );
     }
     for (const [, key] of script.matchAll(/(?:^|\s)([A-Za-z_]\w*)=/gu)) {

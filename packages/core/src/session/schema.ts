@@ -29,6 +29,7 @@ const SessionSchema = Schema.Struct({
   pid: Schema.Int.check(Schema.isGreaterThan(0)),
   /** Every process tree the session started and has yet to reap. */
   processes: Schema.Array(IdentitySchema),
+  portlessCa: Schema.optional(Schema.String),
   profile: Schema.optional(Schema.String),
   services: Schema.optional(Schema.Record(Schema.String, Schema.NullOr(Schema.String))),
   root: Schema.String,

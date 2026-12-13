@@ -12,7 +12,7 @@ import {
   writeExecutable,
 } from "@tests/helpers";
 
-export async function fixture() {
+export async function fixture(ca?: string) {
   const root = await realpath(await createGitRepo());
   const state = await createTempDir();
   const bin = await createTempDir();
@@ -27,7 +27,8 @@ export async function fixture() {
     "portless",
     `
     const [action, name, ...args] = process.argv.slice(2);
-    if (action === "--version") console.log("0.18.1");
+    if (action === "--version") console.log(${JSON.stringify(ca ? "0.19.0" : "0.18.1")});
+    else if (action === "env" && ${Boolean(ca)}) console.log(JSON.stringify({ NODE_EXTRA_CA_CERTS: ${JSON.stringify(ca)}, UNRELATED: "private-marker" }));
     else if (action === "proxy") console.log("HTTP proxy started on port 8443");
     else if (action === "get") console.log("https://" + name + ".test:8443");
     else if (action === "list") console.log('{"routes":[]}');

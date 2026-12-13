@@ -155,24 +155,47 @@ before Compose teardown. Hooks should tolerate retries.
 
 ## Environment Runners
 
-Keep environment loaders in your package scripts. For example, a web package can use these scripts.
+Keep your existing scripts, environment files, and secrets provider. Localtree passes variables to
+the command you already run. For example, with `"env": { "VITE_API_URL": "${api.url}" }` on `web`,
+the web package’s `dev` script sees the current API URL just as if you had exported `VITE_API_URL`
+in the shell.
 
 ```json
 {
   "scripts": {
     "dev": "varlock run -- vite",
     "build": "varlock run -- vite build",
+    "test": "varlock run -- vitest",
     "preview": "dotenvx run -- vite preview"
   }
 }
 ```
 
-An API can use `node --env-file=.env server.js` or `bun server.ts`. Keep the loader in each script
-that needs it. A migration starts a separate process and cannot read variables loaded privately by
-the running server.
+[Varlock](https://varlock.dev/guides/environments/#process-overrides) and
+[dotenv](https://github.com/motdotla/dotenv#override) normally keep inherited values. If `.env`
+defines both `VITE_API_URL` and `AWS_PROFILE`, the worktree URL wins and the developer’s profile
+still loads. Copying `AWS_PROFILE` into Localtree would override that preference. Keep defaults in
+the source your loader already uses. If your loader replaces inherited values, check which keys
+overlap. For example, `dotenvx run --overload` can replace a worktree URL with a fixed one.
 
-By default, these loaders keep inherited values. Avoid `dotenvx run --overload` and inline
-assignments that replace the session’s URLs or database settings.
+| Command                    | Working directory     | Variables from Localtree     |
+| -------------------------- | --------------------- | ---------------------------- |
+| Service build or start     | Service directory     | Project and service settings |
+| `localtree run web test`   | Web service directory | Project and web settings     |
+| `localtree exec <command>` | Current directory     | Project settings             |
+
+Each command inherits its own shell environment. Localtree saves the resolved project and service
+settings at startup. Restart after changing those settings. A loader inside a command only supplies
+that process and its children. In this example, `localtree run web test` runs Varlock again.
+`localtree exec node check.js` sees no variables private to the web server. Use your existing loader
+in that command if it needs them. The same principle applies to Node’s `--env-file`, Bun, and
+loaders called from application code.
+
+For a managed HTTPS app with Portless 0.19+, Localtree gets the proxy CA from `portless env --json`
+and supplies `NODE_EXTRA_CA_CERTS` to Node.js builds, workers, hooks, `run`, and `exec`. Explicit CA
+settings take precedence. Portless 0.18.x lacks this command. Use the same package runner for
+`doctor` and `start`. Managed HTTP services use the Portless installation selected at startup even
+when a package has its own copy.
 
 Use a single command that forwards arguments to `vite` or `vite preview`. Localtree passes the
 assigned port through wrappers such as `varlock run --`, `dotenvx run --`, and `cross-env`. For

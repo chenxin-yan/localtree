@@ -1,6 +1,8 @@
+import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
 import { Data, Effect, Schema } from "effect";
+import which from "which";
 
 import { Capture } from "@localtree/core/capture";
 import type { ExecutionOptions } from "@localtree/support/process/run";
@@ -34,10 +36,10 @@ function isSupported(version: Array<number>): boolean {
   return (difference ?? 0) >= 0;
 }
 
-const check = Effect.fn("Portless.check")(function* (options: ExecutionOptions) {
+const check = Effect.fn("Portless.check")(function* (options: ExecutionOptions, binary?: string) {
   const execute = yield* Capture;
   const timeout = AbortSignal.timeout(CheckTimeout);
-  const result = yield* execute(["portless", "--version"], {
+  const result = yield* execute([binary ?? "portless", "--version"], {
     ...options,
     signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
   });
@@ -56,6 +58,59 @@ const check = Effect.fn("Portless.check")(function* (options: ExecutionOptions) 
   }
 
   return version;
+});
+
+// Resolve before prepending package bins for the app. A nested dependency must
+// not switch the proxy wrapper to a different installation after the version check.
+async function executable({ env, cwd }: ExecutionOptions) {
+  const key =
+    process.platform === "win32"
+      ? Object.keys(env).find((name) => name.toUpperCase() === "PATH")
+      : "PATH";
+  // Match Node's Unix executable search when PATH is absent.
+  const search =
+    (key && env[key]) ?? (process.platform === "win32" ? process.env.PATH : "/usr/bin:/bin");
+  const entries = search?.split(path.delimiter) ?? [];
+  for (const entry of entries) {
+    const file = path.resolve(cwd, entry.replace(/^"(.*)"$/u, "$1"), "portless");
+    const found = await which(file, { pathExt: env.PATHEXT, nothrow: true });
+    if (found) {
+      return found;
+    }
+  }
+  throw new Error("Cannot find Portless on PATH. Check your project and global installs.");
+}
+
+const decodeEnvironment = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({ NODE_EXTRA_CA_CERTS: Schema.optional(Schema.NonEmptyString) }),
+  ),
+);
+
+const certificate = Effect.fn("Portless.certificate")(function* (
+  version: string,
+  options: ExecutionOptions,
+) {
+  // Before 0.19, "env" is interpreted as an application name.
+  if (version.startsWith("0.18.")) {
+    return undefined;
+  }
+  const execute = yield* Capture;
+  // Ask only for the proxy CA. Never persist a bundle built from the starting shell.
+  const env = { ...options.env };
+  delete env.NODE_EXTRA_CA_CERTS;
+  const result = yield* execute(["portless", "env", "--json"], {
+    ...options,
+    env,
+    signal: AbortSignal.timeout(CheckTimeout),
+  });
+  if (result.code) {
+    return yield* new PortlessError({ message: "Cannot read the Portless proxy environment." });
+  }
+  const values = yield* decodeEnvironment(result.stdout).pipe(
+    Effect.mapError(() => new PortlessError({ message: "Invalid Portless environment response." })),
+  );
+  return values.NODE_EXTRA_CA_CERTS;
 });
 
 const list = Effect.fn("Portless.list")(function* (options: ExecutionOptions) {
@@ -117,4 +172,4 @@ function preamble(url?: string) {
   };
 }
 
-export const Portless = { check, list, url, preamble };
+export const Portless = { certificate, executable, check, list, url, preamble };

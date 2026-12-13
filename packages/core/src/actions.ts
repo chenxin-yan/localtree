@@ -5,9 +5,9 @@ import { packageScript } from "@localtree/core/session/script";
 import { stopSession } from "@localtree/core/session/stop";
 import { Store } from "@localtree/core/session/store";
 import { urls } from "@localtree/core/session/urls";
+import { sessionEnvironment } from "@localtree/core/workspace/env";
 import { Workspaces } from "@localtree/core/workspace/resolve";
 import { io } from "@localtree/support/io";
-import { inherit } from "@localtree/support/process/env";
 import { run } from "@localtree/support/process/run";
 import { signals } from "@localtree/support/process/signals";
 import { Terminal } from "@localtree/support/ui";
@@ -83,7 +83,7 @@ export const exec = Effect.fn("Actions.exec")(function* (cwd: string, command: A
   }
   const store = yield* open(cwd);
   const session = yield* io(() => store.running());
-  return yield* passthrough(cwd, command, { ...inherit(), ...session.env });
+  return yield* passthrough(cwd, command, sessionEnvironment(session));
 });
 
 export const script = Effect.fn("Actions.script")(function* (

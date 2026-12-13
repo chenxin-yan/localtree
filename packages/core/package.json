@@ -11,6 +11,10 @@
     "@localtree/support": "workspace:*",
     "c12": "4.0.0-rc.2",
     "effect": "^4.2.1",
-    "proper-lockfile": "^4.1.2"
+    "proper-lockfile": "^4.1.2",
+    "which": "^6.0.1"
+  },
+  "devDependencies": {
+    "@types/which": "^3.0.4"
   }
 }

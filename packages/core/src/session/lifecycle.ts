@@ -8,10 +8,9 @@ import { Execution } from "@localtree/core/session/execution";
 import { decodeSession, SessionVersion } from "@localtree/core/session/schema";
 import type { Session } from "@localtree/core/session/schema";
 import type { Store } from "@localtree/core/session/store";
-import { variables } from "@localtree/core/workspace/env";
+import { sessionEnvironment, variables } from "@localtree/core/workspace/env";
 import type { Workspace } from "@localtree/core/workspace/resolve";
 import { io } from "@localtree/support/io";
-import { inherit } from "@localtree/support/process/env";
 import { foreground } from "@localtree/support/process/foreground";
 import { Identity } from "@localtree/support/process/identity";
 import { Terminal } from "@localtree/support/ui";
@@ -89,8 +88,13 @@ export class Journal {
     );
   }
 
-  prepare(env: Record<string, string>, shutdown?: string, compose?: Session["compose"]) {
-    return this.commit((state) => ({ ...state, compose, env, shutdown }));
+  prepare(
+    env: Record<string, string>,
+    shutdown?: string,
+    compose?: Session["compose"],
+    portlessCa = this.state.portlessCa,
+  ) {
+    return this.commit((state) => ({ ...state, compose, env, portlessCa, shutdown }));
   }
 
   // The process runner awaits these callbacks before reporting readiness or completion.
@@ -172,7 +176,7 @@ export class Journal {
     }
 
     // Recovery can run in a different process. Restore the session's environment over its own.
-    const options = { cwd: this.state.root, env: { ...inherit(), ...this.state.env } };
+    const options = { cwd: this.state.root, env: sessionEnvironment(this.state) };
     const { shutdown, compose } = this.state;
     if (shutdown) {
       const execution = new Execution(this, AbortSignal.timeout(ShutdownHookTimeoutMs));
