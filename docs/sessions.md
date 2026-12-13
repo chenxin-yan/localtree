@@ -71,19 +71,17 @@ with code `1`. Failed cleanup retains its record. Fix the reported problem and r
 
 ## Cleanup
 
-Normal exit, Ctrl+C, and `localtree stop` stop managed application processes, run shutdown hooks,
-and tear down managed Compose resources. The shared Portless proxy and Compose named volumes remain
-available.
+Press Ctrl+C or run `localtree stop` to stop applications, run shutdown hooks, and tear down Compose
+resources. The shared proxy and named volumes remain available. To
+[reset a database](docker-compose.md#resetting-a-database), use `localtree stop --volumes` instead.
 
-Recovery verifies process creation identity before signaling a process tree. Failed cleanup retains
-its state, and another start waits for successful recovery. `stop`, `status`, `run`, and `exec` do
-not reload project configuration. After a crash or forced termination, run `localtree stop` to
-finish cleanup.
+After a crash or forced termination, run `localtree stop` to finish cleanup. Localtree uses the
+saved configuration and skips completed steps. If cleanup fails, fix the reported problem and retry.
+A new session can start once recovery succeeds.
 
-Bootstrap failures attempt shutdown. Compose failures attempt teardown if startup was armed.
-Completed cleanup steps are recorded so retries do not repeat successful hooks. Shutdown hooks have
-a 30-second limit. Compose teardown has a 120-second limit. If `localtree stop` reports that the
-session is still shutting down, let it finish or retry.
+Shutdown hooks can run even if bootstrap fails. They have a 30-second limit. Compose teardown has a
+120-second limit. If `localtree stop` reports that the session is still shutting down, let it finish
+or retry.
 
 ## Session State
 

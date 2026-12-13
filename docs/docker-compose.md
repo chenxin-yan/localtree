@@ -70,19 +70,19 @@ Stopping the session stops host processes, runs the shutdown hook, and calls
 `portless compose down`. Named volumes are retained. Failed teardown keeps its recovery record for
 `localtree stop` to retry.
 
-### Resetting a database
+### Resetting a Database
 
-**`localtree stop --volumes` deletes data.** Use it instead of a normal stop when you want to reset
-the running worktree’s Compose volumes. Profiles in that worktree share the same volumes. Compose
-also removes anonymous volumes attached to the containers. External volumes remain intact. Localtree
-refuses custom names that could refer to a shared volume, checks Docker’s Compose ownership labels,
-and rejects `--all` with `--volumes`.
+**`localtree stop --volumes` deletes data shared by all profiles in this worktree.** Use it instead
+of a normal stop. A completed stop removes the Compose snapshot needed for deletion.
 
-The command needs the session’s saved Compose snapshot. If cleanup fails, repeat the flag to request
-deletion again. A plain `localtree stop`, automatic recovery and `prune` retain remaining volumes. A
-completed stop removes the snapshot.
+Compose also removes anonymous volumes attached to the containers. External volumes remain intact.
+Localtree checks Docker’s Compose ownership labels, refuses potentially shared volume names, and
+rejects `--all` with `--volumes`.
 
-### Saved Compose configuration
+If cleanup fails, retry with `--volumes`. A plain `localtree stop`, automatic recovery, and `prune`
+keep any remaining volumes.
+
+### Saved Compose Configuration
 
 Before startup, Localtree saves the resolved Compose configuration in the
 [session state directory](sessions.md#session-state). Cleanup uses that snapshot, the original
