@@ -9,7 +9,8 @@ export interface SessionOptions {
 }
 
 export type Request =
-  | ({ type: "start" } & SessionOptions)
+  | ({ type: "start"; detached?: boolean } & SessionOptions)
+  | { type: "detach" }
   | { type: "exec"; id: number; command: Array<string> }
   | { type: "stop" };
 
@@ -21,6 +22,7 @@ export interface Failure {
 }
 
 export type Response =
+  | { type: "detached" }
   | { type: "ready"; session: Pick<Running, "workspace" | "env" | "profile"> }
   | { type: "exit"; result: Result }
   | { type: "error"; error: Failure }

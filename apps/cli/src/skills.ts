@@ -9,7 +9,7 @@ const Guides = [
     name: "core",
     description: "Run apps and find their URLs.",
     content: `1. Run \`localtree status\` in the Git worktree. Reuse a running session with the requested profile.
-2. If idle, run \`localtree start\` in a separate terminal. Use \`localtree start <profile>\` for a named profile. Keep the process running.
+2. If idle, run \`localtree start\` in a separate terminal. Use \`localtree start <profile>\` for a named profile. Keep the process running, or use \`localtree start --detach\` to return after startup and \`localtree logs [service]\` for recent host output.
 3. Use \`localtree status\` to find URLs. Check the project’s HTTP endpoints and worker startup signals. A registered route alone does not prove readiness.
 4. Run existing scripts with \`localtree run api migrate\` or \`localtree run web test\`. With one service, use \`localtree run migrate\`. Pass arguments after \`--\`.
 5. For arbitrary commands, run \`localtree exec <command...>\` in the desired directory with the project environment.
@@ -104,14 +104,14 @@ Keep the project’s scripts, schemas, and secrets in place. Set worktree-specif
 Start with \`localtree start\`. From the worktree root, inspect services with \`localtree exec docker compose ps\`.
 For a custom file, use \`localtree exec docker compose -f compose.dev.yaml ps\`.
 Use the printed URLs. Fixed host port bindings can conflict across worktrees.
-Use \`localtree stop\` for teardown. Named volumes are retained.`,
+Use \`localtree stop\` for teardown. Named volumes are retained. Only when explicitly asked to delete data, use \`localtree stop --volumes\` on the active worktree. This affects all its profiles.`,
   },
   {
     name: "recovery",
     description: "Recover a failed session.",
     content: `Run \`localtree doctor\` in the affected worktree. Check \`localtree status\` for session details.
 
-- If a session is starting or running, inspect its terminal. Reuse it when possible.
+- If a session is starting or running, inspect its terminal or use \`localtree logs [service]\` for detached host services. Reuse it when possible.
 - If the owner crashed or cleanup is unfinished, run \`localtree stop\` to retry cleanup.
   Fix any reported shutdown hook or Docker failure, then retry the same command.
 - If no session exists, check the startup error and run \`localtree skills get setup\`.

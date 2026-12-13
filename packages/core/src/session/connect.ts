@@ -21,20 +21,63 @@ export function scopedSession<A, E, R>(
   );
 }
 
-export async function connect(options: SessionOptions): Promise<Running> {
+function spawnOwner(detached: boolean) {
   const isSource = import.meta.url.endsWith(".ts");
   const worker = new URL(isSource ? "../worker.ts" : "./worker.js", import.meta.url);
 
-  const child = fork(worker, [], {
+  return fork(worker, [], {
     // Windows ends attached children with their parent, before the owner can clean up after a
     // caller that exits without stopping. Detached, it outlives the caller as on POSIX.
-    detached: process.platform === "win32",
+    detached: detached || process.platform === "win32",
     // Keep the caller’s eval and debug flags out of the owner process.
     execArgv: isSource ? ["--import", import.meta.resolve("tsx")] : [],
-    stdio: ["inherit", "ignore", "pipe", "ipc"],
+    stdio: detached ? ["ignore", "ignore", "ignore", "ipc"] : ["inherit", "ignore", "pipe", "ipc"],
     windowsHide: true,
   });
+}
 
+// Keep IPC open until the launcher has received readiness and acknowledged ownership transfer.
+// Losing the launcher during startup still triggers the worker's ordinary rollback.
+export async function detach(options: SessionOptions, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const child = spawnOwner(true);
+  const started = Promise.withResolvers<void>();
+  function send(message: Request) {
+    child.send(message, (error) => {
+      if (error) {
+        started.reject(error);
+      }
+    });
+  }
+  const stop = () => send({ type: "stop" });
+  signal.addEventListener("abort", stop, { once: true });
+  child.on("message", (message: Response) => {
+    if (message.type === "ready" && !signal.aborted) {
+      signal.removeEventListener("abort", stop);
+      send({ type: "detach" });
+    } else if (message.type === "detached") {
+      started.resolve();
+    } else if (message.type === "error") {
+      started.reject(restore(message.error));
+    }
+  });
+  child.once("error", started.reject);
+  child.once("exit", () => started.reject(new Error("Session owner exited before detaching.")));
+  try {
+    send({ ...options, type: "start", detached: true });
+    await started.promise;
+    return child.pid;
+  } finally {
+    signal.removeEventListener("abort", stop);
+    if (child.connected) {
+      child.disconnect();
+    }
+    child.unref();
+  }
+}
+
+export async function connect(options: SessionOptions): Promise<Running> {
+  const child = spawnOwner(false);
   const ready = Promise.withResolvers<Running>();
   const completion = Promise.withResolvers<Result>();
   const pending = new Map<number, ReturnType<typeof Promise.withResolvers<ProcessResult>>>();

@@ -58,6 +58,9 @@ script, adding `"localtree": { "name": "studio" }` to `package.json` is enough.
 
 Open the URL printed by `start`. Press Ctrl+C to stop.
 
+To keep working in the same terminal, use `localtree start --detach`. Read recent output with
+`localtree logs` or `localtree logs web`. Run `localtree stop` when you finish.
+
 ## Web and API
 
 Keep both `dev` scripts. In `localtree.json`, mark the web app as primary and pass each app the
@@ -103,7 +106,7 @@ a [log message](docs/configuration.md#preparing-a-database-and-waiting-for-servi
 
 ## Package Scripts
 
-While the session runs, open another terminal in the same worktree.
+Run these commands in the same worktree while the session is active.
 
 ```sh
 localtree run api migrate
@@ -147,19 +150,22 @@ If `postgres` declares one TCP port, Localtree assigns each worktree a separate 
 
 ## Commands
 
-| Command                            | Description                                                   |
-| ---------------------------------- | ------------------------------------------------------------- |
-| `localtree init`                   | Suggest settings. Use `--json` to preview or `--yes` to save. |
-| `localtree doctor [profile]`       | Check dependencies, configuration, and session health.        |
-| `localtree start [profile]`        | Start this worktree’s session.                                |
-| `localtree stop`                   | Stop the session or finish cleanup after a crash.             |
-| `localtree status`                 | Show this worktree’s session and URLs.                        |
-| `localtree list`                   | List sessions and URLs across worktrees.                      |
-| `localtree stop --all`             | Stop your sessions across all projects.                       |
-| `localtree prune`                  | Retry cleanup for stale sessions only.                        |
-| `localtree run [service] <script>` | Run a package script in the service’s environment.            |
-| `localtree exec <command...>`      | Run any command in the session’s environment.                 |
-| `localtree skills`                 | List built-in agent guides.                                   |
+| Command                              | Description                                                   |
+| ------------------------------------ | ------------------------------------------------------------- |
+| `localtree init`                     | Suggest settings. Use `--json` to preview or `--yes` to save. |
+| `localtree doctor [profile]`         | Check dependencies, configuration, and session health.        |
+| `localtree start [profile]`          | Start this worktree’s session.                                |
+| `localtree start [profile] --detach` | Return after startup and leave the session running.           |
+| `localtree logs [service]`           | Print recent output from detached host services.              |
+| `localtree stop --volumes`           | Stop and delete this worktree’s managed Compose volume data.  |
+| `localtree stop`                     | Stop the session or finish cleanup after a crash.             |
+| `localtree status`                   | Show this worktree’s session and URLs.                        |
+| `localtree list`                     | List sessions and URLs across worktrees.                      |
+| `localtree stop --all`               | Stop your sessions across all projects.                       |
+| `localtree prune`                    | Retry cleanup for stale sessions only.                        |
+| `localtree run [service] <script>`   | Run a package script in the service’s environment.            |
+| `localtree exec <command...>`        | Run any command in the session’s environment.                 |
+| `localtree skills`                   | List built-in agent guides.                                   |
 
 `list`, `stop --all`, and `prune` work from any directory. Review
 [your sessions](docs/sessions.md#sessions-across-projects) with `localtree list` before stopping all

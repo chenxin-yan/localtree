@@ -5,6 +5,7 @@ import Doctor from "@localtree/cli/commands/doctor";
 import Exec from "@localtree/cli/commands/exec";
 import Init from "@localtree/cli/commands/init";
 import List from "@localtree/cli/commands/list";
+import Logs from "@localtree/cli/commands/logs";
 import Prune from "@localtree/cli/commands/prune";
 import Run from "@localtree/cli/commands/run";
 import Skills from "@localtree/cli/commands/skills";
@@ -26,4 +27,4 @@ export const App = new Crust(Metadata.name, {
   version: Metadata.version,
 })
   .extend(version(), help())
-  .add(Init, Start, Stop, Status, List, Prune, Run, Exec, Doctor, Skills);
+  .add(Init, Start, Stop, Status, List, Logs, Prune, Run, Exec, Doctor, Skills);

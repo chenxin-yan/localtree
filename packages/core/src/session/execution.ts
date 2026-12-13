@@ -3,6 +3,7 @@ import { stripVTControlCharacters } from "node:util";
 import type { ServiceDefinition } from "@localtree/core/config/types";
 import { Portless } from "@localtree/core/portless";
 import type { Journal } from "@localtree/core/session/lifecycle";
+import type { Logs } from "@localtree/core/session/logs";
 import { readiness } from "@localtree/core/session/readiness";
 import { run } from "@localtree/support/process/run";
 import type { ExecutionOptions, Executor, ProcessResult } from "@localtree/support/process/run";
@@ -77,12 +78,14 @@ function serviceLog(
 /** Runs a session's processes: recorded in the journal and stopped together. */
 export class Execution {
   private readonly journal: Journal;
+  private readonly logs: Logs;
   private readonly controller = new AbortController();
   private readonly pending = new Set<Promise<ProcessResult>>();
   private isBusy = false;
   readonly signal: AbortSignal;
 
-  constructor(journal: Journal, signal?: AbortSignal) {
+  constructor(journal: Journal, signal?: AbortSignal, logs?: Logs) {
+    this.logs = logs;
     this.journal = journal;
     this.signal = signal
       ? AbortSignal.any([signal, this.controller.signal])
@@ -133,6 +136,7 @@ export class Execution {
           !ui.verbose &&
           (url !== undefined ||
             (typeof command === "string" && /^portless(?:\s|$)/u.test(command)));
+        const write = this.logs?.(key);
         const log = serviceLog(
           output,
           ui.verbose ? undefined : signal,
@@ -148,7 +152,11 @@ export class Execution {
               env: quiet ? { ...options.env, PORTLESS_QUIET: "1" } : options.env,
               onOutput(chunk, channel) {
                 check?.write(chunk, channel);
-                log.write(chunk, channel);
+                if (write) {
+                  write(chunk);
+                } else {
+                  log.write(chunk, channel);
+                }
               },
               signal: siblings.signal,
             },

@@ -8,6 +8,22 @@ share named Compose volumes.
 session stops its siblings and returns the first exit code. Compose-only sessions stay attached
 until stopped.
 
+## Background Sessions
+
+`localtree start [profile] --detach` waits for the same startup checks as a foreground start, then
+prints the session details and returns. Services without a readiness check can still be starting.
+Use `localtree status` to check the session and `localtree stop` to shut it down. For detailed
+startup diagnostics, run `localtree start --verbose` in the foreground.
+
+`localtree logs` prints a snapshot of recent output grouped by host service. Use
+`localtree logs web` for a single service or `localtree logs main` for a standalone top-level
+command. For container logs, run `localtree exec docker compose logs` from the project root,
+including the same file and profile options as your project.
+
+Only detached sessions save host application logs. Localtree keeps up to 1 MiB per service in the
+worktree’s [session state directory](#session-state). Logs can contain sensitive application output.
+They remain available after stop until the next start in that worktree.
+
 ## Package Scripts
 
 Use `localtree run api migrate` to run the `migrate` script from the active `api` package. Use the
