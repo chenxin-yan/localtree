@@ -11,6 +11,7 @@ import { toError } from "@localtree/support/utils/error";
 const controller = new AbortController();
 let session: Active | undefined;
 let isStarted = false;
+let detached = false;
 
 function send(message: Response): void {
   if (process.connected) {
@@ -21,6 +22,14 @@ function send(message: Response): void {
 }
 
 async function receive(message: Request): Promise<void> {
+  if (message.type === "detach") {
+    if (session) {
+      detached = true;
+      send({ type: "detached" });
+    }
+    return;
+  }
+
   if (message.type === "stop") {
     controller.abort();
 
@@ -69,6 +78,7 @@ async function receive(message: Request): Promise<void> {
           send({ session: { env, profile, workspace }, type: "ready" });
         },
         message.profile,
+        message.detached,
       );
       return watcher.getExitCode() || code;
     });
@@ -93,5 +103,7 @@ process.on("message", (message: Request) => {
 });
 
 process.once("disconnect", () => {
-  controller.abort();
+  if (!detached) {
+    controller.abort();
+  }
 });

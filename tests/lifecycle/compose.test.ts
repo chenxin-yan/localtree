@@ -4,7 +4,8 @@ import path from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { writeExecutable } from "@tests/helpers";
+import { Control } from "@localtree/core/session/control";
+import { writeConfig, writeExecutable } from "@tests/helpers";
 import { Hooks, createFixture, launch, waitUntil } from "@tests/lifecycle/fixture";
 
 async function composeFixture() {
@@ -22,7 +23,20 @@ fs.appendFileSync("calls.jsonl", JSON.stringify(args) + "\\n");
 if (args[0] === "--version") console.log("0.18.1");
 else if (args[0] === "info" || args[1] === "version") console.log("1.0.0");
 else if (args.includes("ps")) console.log("[]");
-else if (args.includes("config")) console.log(JSON.stringify({services:{web:{image:"test"}}}));
+else if (args.includes("config")) console.log(JSON.stringify({
+  name: process.env.COMPOSE_PROJECT_NAME,
+  services: {web: {image: "test", expose:["8080"]}},
+  volumes: {
+    data: {name: fs.existsSync("shared") ? "shared" : process.env.COMPOSE_PROJECT_NAME + "_data"},
+    external: {name: "external", external: true},
+  },
+}));
+else if (args[0] === "volume" && args[1] === "ls") {
+  const name = process.env.COMPOSE_PROJECT_NAME + "_data";
+  if (args.includes("--format")) console.log([name, fs.existsSync("foreign") ? "other" : process.env.COMPOSE_PROJECT_NAME, "data"].join("\\t"));
+  else if (fs.existsSync("in-use")) console.log(name);
+}
+else if (args.includes("port") && fs.existsSync("containers-running")) console.log("127.0.0.1:5678");
 else if (args.includes("up")) {
   fs.writeFileSync("containers-running", "yes");
   console.error("Creating network demo_default");
@@ -115,12 +129,141 @@ describe("lifecycle", () => {
     expect(calls).toContain(JSON.stringify(state.compose.snapshot));
   }, 25_000);
 
+  it("removes volumes only for the requested session using its saved snapshot", async () => {
+    const f = await composeFixture();
+    const owner = launch(f.root, f.env, ["start"]);
+    await waitUntil(async () => (await f.store.read())?.status === "running", owner.output);
+    const state = await f.store.read();
+    assert.ok(state?.compose?.snapshot);
+    await rm(path.join(f.root, "compose dev.yml"));
+    await rm(path.join(f.root, "package.json"));
+    const invalid = await launch(f.root, f.env, ["stop", "--volumes", "--all"]).done;
+    expect(invalid.code).toBe(1);
+    expect(invalid.output).toContain("Cannot combine --volumes with --all");
+    await expect(f.store.read()).resolves.toMatchObject({ status: "running" });
+
+    const stopped = await launch(f.root, f.env, ["stop", "--volumes"]).done;
+    expect(stopped.code, stopped.output).toBe(0);
+    await owner.done;
+    await expect(f.store.read()).resolves.toBeUndefined();
+    const calls = await readFile(path.join(f.root, "calls.jsonl"), "utf8");
+    expect(calls).toContain(
+      JSON.stringify([
+        "compose",
+        "-p",
+        state.compose.project,
+        "-f",
+        state.compose.snapshot,
+        "--profile",
+        "web",
+        "down",
+        "--volumes",
+      ]),
+    );
+    expect(calls.match(/"down"/gu)).toHaveLength(1);
+    const hooks = await readFile(path.join(f.root, "hooks.jsonl"), "utf8");
+    expect(hooks.match(/shutdown/gu)).toHaveLength(1);
+  }, 25_000);
+
+  it("does not repeat a failed volume removal on a plain stop", async () => {
+    const f = await composeFixture();
+    const owner = launch(f.root, f.env, ["start"]);
+    await waitUntil(async () => (await f.store.read())?.status === "running", owner.output);
+    await writeFile(path.join(f.root, "in-use"), "");
+    const failed = await launch(f.root, f.env, ["stop", "--volumes"]).done;
+    expect(failed.code).toBe(1);
+    expect(failed.output).toContain("Cannot confirm removal");
+    await owner.done;
+    await expect(f.store.read()).resolves.toMatchObject({ status: "stopping", compose: {} });
+    const retry = await launch(f.root, f.env, ["stop"]).done;
+    expect(retry.code, retry.output).toBe(0);
+    await expect(f.store.read()).resolves.toBeUndefined();
+    const calls = await readFile(path.join(f.root, "calls.jsonl"), "utf8");
+    expect(calls.match(/"down"/gu)).toHaveLength(2);
+    expect(calls.match(/"--volumes"/gu)).toHaveLength(1);
+  }, 25_000);
+
+  it("keeps volumes with matching names but foreign Compose ownership", async () => {
+    const f = await composeFixture();
+    const owner = launch(f.root, f.env, ["start"]);
+    await waitUntil(async () => (await f.store.read())?.status === "running", owner.output);
+    await writeFile(path.join(f.root, "foreign"), "");
+    const result = await launch(f.root, f.env, ["stop", "--volumes"]).done;
+    expect(result.code).toBe(1);
+    expect(result.output).toContain("ownership labels");
+    await owner.done;
+    expect(await readFile(path.join(f.root, "calls.jsonl"), "utf8")).not.toContain('"down"');
+    expect((await launch(f.root, f.env, ["stop"]).done).code).toBe(0);
+  }, 25_000);
+
+  it("prunes an interrupted stop without removing volumes", async () => {
+    const f = await composeFixture();
+    const owner = launch(f.root, f.env, ["start"]);
+    await waitUntil(async () => (await f.store.read())?.status === "running", owner.output);
+    const state = await f.store.read();
+    assert.ok(state);
+    // Stand in for a live stop --volumes caller between owner exit and lock acquisition.
+    await Control.request(f.store, state, true);
+    await expect(f.store.requestHandoff(state.id)).rejects.toThrow("already requested");
+    await owner.done;
+    await expect(f.store.read()).resolves.toMatchObject({ status: "stopping", compose: {} });
+    for (const args of [["stop"], ["stop", "--volumes"]]) {
+      const competing = await launch(f.root, f.env, args).done;
+      expect(competing.code).toBe(1);
+      await expect(f.store.read()).resolves.toMatchObject({ compose: {} });
+    }
+    // The original requester is gone. Its PID may already have been reused.
+    await writeFile(
+      f.store.handoffFile(state.id),
+      JSON.stringify({ pid: process.pid, startToken: "old" }),
+    );
+    const pruned = await launch(f.root, f.env, ["prune"]).done;
+    expect(pruned.code, pruned.output).toBe(0);
+    await expect(f.store.read()).resolves.toBeUndefined();
+    const calls = await readFile(path.join(f.root, "calls.jsonl"), "utf8");
+    expect(calls).toContain('"down"');
+    expect(calls).not.toContain("--volumes");
+  }, 25_000);
+
+  it("refuses to remove a volume with a potentially shared name", async () => {
+    const f = await composeFixture();
+    await writeFile(path.join(f.root, "shared"), "");
+    const owner = launch(f.root, f.env, ["start"]);
+    await waitUntil(async () => (await f.store.read())?.status === "running", owner.output);
+    const result = await launch(f.root, f.env, ["stop", "--volumes"]).done;
+    expect(result.code).toBe(1);
+    expect(result.output).toContain("may be shared across worktrees");
+    await expect(f.store.read()).resolves.toMatchObject({ status: "running" });
+    const stopped = await launch(f.root, f.env, ["stop"]).done;
+    expect(stopped.code, stopped.output).toBe(0);
+    await owner.done;
+    expect(await readFile(path.join(f.root, "calls.jsonl"), "utf8")).not.toContain("--volumes");
+  }, 25_000);
+
+  it("prepares the root with resolved bindings before building services", async () => {
+    const f = await composeFixture();
+    await writeConfig(f.root, {
+      name: "project",
+      compose: { files: ["compose dev.yml"] },
+      env: { WEB_PORT: "${web.port}" },
+      hooks: { ...Hooks, prepare: "node hook.cjs prepare" },
+      services: { jobs: { proxy: false, build: "node hook.cjs build", run: "exit 0" } },
+    });
+    const result = await launch(f.root, f.env, ["start"]).done;
+    expect(result.code, result.output).toBe(0);
+    const hooks = await readFile(path.join(f.root, "hooks.jsonl"), "utf8");
+    expect(hooks).toMatch(
+      /"bootstrap".*\n.*"prepare".*"port":"5678".*\n.*"build".*\n.*"shutdown"/u,
+    );
+  }, 15_000);
+
   it("rolls back containers created by a failed Compose up", async () => {
     const f = await composeFixture();
     await writeFile(path.join(f.root, "fail-up"), "");
     const result = await launch(f.root, f.env, ["start"]).done;
     expect(result.code).toBe(1);
     expect(result.output).toContain("Compose startup exited 7");
+    expect(await readFile(path.join(f.root, "calls.jsonl"), "utf8")).not.toContain("--volumes");
     expect(result.output).toContain("Database failed its health check");
     expect(result.output).not.toContain("Removing network demo_default");
     await expect(readFile(path.join(f.root, "containers-running"))).rejects.toMatchObject({

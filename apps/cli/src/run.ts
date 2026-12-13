@@ -3,7 +3,7 @@ import { Effect } from "effect";
 
 import { createUI } from "@localtree/cli/ui/index";
 import type { Command } from "@localtree/cli/ui/index";
-import { exec, script, start, status, stop } from "@localtree/core/actions";
+import { exec, logs, script, start, status, stop } from "@localtree/core/actions";
 import { Capture } from "@localtree/core/capture";
 import { doctor as diagnose } from "@localtree/core/doctor";
 import { list, prune, stopAll } from "@localtree/core/sessions";
@@ -15,14 +15,14 @@ function doctor(cwd: string, profile?: string) {
   return diagnose(cwd, profile).pipe(Effect.provide(Capture.layer(execute)));
 }
 
-export const actions = { doctor, exec, list, prune, script, start, status, stop, stopAll };
+export const actions = { doctor, exec, list, logs, prune, script, start, status, stop, stopAll };
 
 export async function run(
-  command: Command | "exec" | "run",
+  command: Command | "logs" | "exec" | "run",
   action: Effect.Effect<number, Error, UI | Scope.Scope>,
   verbose = false,
 ) {
-  const passthrough = command === "exec" || command === "run";
+  const passthrough = command === "logs" || command === "exec" || command === "run";
   const ui = passthrough ? Silent : createUI(command, verbose);
   const program = action.pipe(Effect.scoped, Effect.provideService(Terminal, ui));
   process.exitCode = await Effect.runPromise(

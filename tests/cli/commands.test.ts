@@ -144,6 +144,7 @@ describe("cli", () => {
         "stop",
         "status",
         "list",
+        "logs",
         "prune",
         "run",
         "exec",
@@ -166,7 +167,7 @@ describe("cli", () => {
     expect(result.stderr).toBe("");
   });
 
-  it.each(["init", "start", "stop", "status", "list", "prune", "run", "doctor", "skills"])(
+  it.each(["init", "start", "stop", "status", "list", "logs", "prune", "run", "doctor", "skills"])(
     "shows %s help without running the command",
     async (command) => {
       const result = await parse([command, "--help"]);

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { link, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
@@ -102,6 +102,10 @@ export class Store {
     this.stopFile = path.join(this.directory, "stop");
   }
 
+  handoffFile(id: string) {
+    return path.join(this.directory, `handoff-${hash(id)}`);
+  }
+
   /** Discover sessions without requiring a checkout or reading any project configuration. */
   static async discover(base = directory()) {
     const workspaces = path.join(base, "workspaces");
@@ -190,11 +194,32 @@ export class Store {
 
   async write(session: Session): Promise<void> {
     await this.prepare();
-    const temp = `${this.file}.${randomUUID()}.tmp`;
+    await this.publish(this.file, session);
+  }
+
+  async requestHandoff(id: string): Promise<void> {
+    // Link a fully written identity only if no caller has claimed this session.
+    try {
+      await this.publish(this.handoffFile(id), await Identity.get(process.pid), "exclusive");
+    } catch (error) {
+      if (errno(error, "EEXIST")) {
+        throw new Error("Another stop command already requested volume removal.", { cause: error });
+      }
+      throw error;
+    }
+  }
+
+  private async publish(file: string, data: Session | Identity, mode?: "exclusive"): Promise<void> {
+    const temp = `${file}.${randomUUID()}.tmp`;
 
     try {
-      await writeFile(temp, JSON.stringify(session, null, 2), { flag: "wx", mode: 0o600 });
-      await replace(temp, this.file);
+      await writeFile(temp, JSON.stringify(data, null, 2), { flag: "wx", mode: 0o600 });
+      if (mode === "exclusive") {
+        await link(temp, file);
+        await rm(temp, { force: true });
+      } else {
+        await replace(temp, file);
+      }
     } catch (error) {
       await rm(temp, { force: true });
       throw error;
@@ -206,6 +231,7 @@ export class Store {
 
     if (session?.id === id) {
       await rm(this.snapshotFile, { force: true });
+      await rm(this.handoffFile(id), { force: true });
       await rm(this.stopFile, { force: true });
       await rm(this.file, { force: true });
     }

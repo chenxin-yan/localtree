@@ -14,6 +14,7 @@ export const ComposeSchema = Schema.Struct({
 
 const HooksSchema = Schema.Struct({
   bootstrap: Schema.optional(Schema.NonEmptyString),
+  prepare: Schema.optional(Schema.NonEmptyString),
   shutdown: Schema.optional(Schema.NonEmptyString),
 }).mapFields(Struct.map(Schema.mutableKey));
 
@@ -47,10 +48,25 @@ const Commands = {
   run: Schema.optional(Schema.NonEmptyString),
 };
 
+const TimeoutSchema = Schema.optional(
+  Schema.Int.check(Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(2_147_483_647)),
+);
+const ReadySchema = Schema.Union([
+  Schema.Struct({
+    http: Schema.String.check(
+      Schema.isPattern(/^\/(?!\/)[^\s\\#]*$/u, { message: "Use a path starting with /" }),
+    ),
+    timeoutMs: TimeoutSchema,
+  }),
+  Schema.Struct({ log: Schema.NonEmptyString, timeoutMs: TimeoutSchema }),
+]);
+
 export const ServiceSchema = Schema.Struct({
   ...Commands,
   env: Schema.optional(EnvironmentSchema),
+  dependsOn: Schema.optional(Schema.mutable(Schema.Array(LabelSchema))),
   path: Schema.optional(Schema.NonEmptyString),
+  ready: Schema.optional(ReadySchema),
   primary: Schema.optional(Schema.Boolean),
   proxy: Schema.optional(Schema.Boolean),
   subdomain: Schema.optional(LabelSchema),
@@ -83,6 +99,39 @@ export const ExtensionSchema = Schema.Struct({
   services: Schema.optional(Schema.Record(LabelSchema, Schema.mutableKey(ServiceInputSchema))),
 }).mapFields(Struct.map(Schema.mutableKey));
 
+// Check the active graph after profiles have removed or replaced services.
+function dependencyError(services: Record<string, typeof ServiceSchema.Type>) {
+  const checked = new Set<string>();
+  const visiting = new Set<string>();
+  function visit(key: string): string | undefined {
+    if (checked.has(key)) {
+      return;
+    }
+    if (visiting.has(key)) {
+      return `Service dependency cycle: ${[...visiting, key].join(" -> ")}`;
+    }
+    visiting.add(key);
+    for (const dependency of services[key]?.dependsOn ?? []) {
+      if (!Object.hasOwn(services, dependency)) {
+        return `Service "${key}" depends on unknown service "${dependency}"`;
+      }
+      const error = visit(dependency);
+      if (error) {
+        return error;
+      }
+    }
+    visiting.delete(key);
+    checked.add(key);
+  }
+
+  for (const key of Object.keys(services)) {
+    const error = visit(key);
+    if (error) {
+      return error;
+    }
+  }
+}
+
 export const ConfigSchema = Schema.Struct({
   ...Commands,
   compose: Schema.optional(ComposeSchema),
@@ -107,6 +156,9 @@ export const ConfigSchema = Schema.Struct({
       const routes = new Map<string, string>();
       for (const [name, service] of Object.entries(services)) {
         if (service.proxy === false) {
+          if (service.ready && "http" in service.ready) {
+            return `Service "${name}" needs a proxy for HTTP readiness`;
+          }
           if (service.primary || service.subdomain) {
             return `Service "${name}" has proxy disabled and cannot be primary or have a subdomain`;
           }
@@ -123,5 +175,6 @@ export const ConfigSchema = Schema.Struct({
         }
         routes.set(route, name);
       }
+      return dependencyError(services);
     }),
   );

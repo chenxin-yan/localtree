@@ -7,6 +7,7 @@ import { Control } from "@localtree/core/session/control";
 import { Execution } from "@localtree/core/session/execution";
 import { Journal, cleanupFailure } from "@localtree/core/session/lifecycle";
 import { withLock, running } from "@localtree/core/session/lock";
+import { openLogs } from "@localtree/core/session/logs";
 import { setup } from "@localtree/core/session/setup";
 import { Store } from "@localtree/core/session/store";
 import { sessionEnvironment } from "@localtree/core/workspace/env";
@@ -83,6 +84,7 @@ export const launch = Effect.fn("Session.launch")(function* (
   signal: AbortSignal,
   ready: (session: Active) => void,
   profile?: string,
+  detached?: boolean,
 ) {
   const git = yield* Workspaces.git(cwd);
   const store = new Store(git);
@@ -97,8 +99,9 @@ export const launch = Effect.fn("Session.launch")(function* (
           Effect.sync(() => Control.listen(store, journal.id)),
           (dispose) => Effect.sync(dispose),
         );
+        const logs = yield* io(() => openLogs(store, detached ?? false));
         const processes = yield* Effect.acquireRelease(
-          Effect.sync(() => new Execution(journal, signal)),
+          Effect.sync(() => new Execution(journal, signal, logs)),
           (execution) => Effect.promise(() => execution.stop()),
         );
         const { env, portlessCa, main, applications, services, infrastructure, packages } =
@@ -139,7 +142,7 @@ export const launch = Effect.fn("Session.launch")(function* (
       return yield* Effect.acquireUseRelease(
         io(() => Journal.create(workspace, store, profile)),
         run,
-        (journal) => journal.cleanup(),
+        (journal) => journal.cleanup("owner"),
       ).pipe(
         Effect.catchCause((cause) => {
           // The IPC protocol carries both errors when startup and rollback fail together.

@@ -68,6 +68,8 @@ export async function run(
       ? await import("cross-spawn")
       : await import("node:child_process");
 
+  // A sibling can fail or the session can stop while the spawn module loads.
+  options.signal?.throwIfAborted();
   const since = Date.now();
 
   const child = spawn(file, args, {

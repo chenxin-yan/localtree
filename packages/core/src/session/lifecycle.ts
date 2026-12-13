@@ -4,6 +4,7 @@ import { Effect, Semaphore } from "effect";
 
 import { Capture } from "@localtree/core/capture";
 import { Compose } from "@localtree/core/compose";
+import { Control } from "@localtree/core/session/control";
 import { Execution } from "@localtree/core/session/execution";
 import { decodeSession, SessionVersion } from "@localtree/core/session/schema";
 import type { Session } from "@localtree/core/session/schema";
@@ -14,6 +15,8 @@ import { io } from "@localtree/support/io";
 import { foreground } from "@localtree/support/process/foreground";
 import { Identity } from "@localtree/support/process/identity";
 import { Terminal } from "@localtree/support/ui";
+
+type CleanupMode = "owner" | "volumes";
 
 const ShutdownHookTimeoutMs = 30_000;
 const ComposeDownTimeoutMs = 120_000;
@@ -127,7 +130,7 @@ export class Journal {
   }
 
   /** Failed steps stay in the journal for the next cleanup attempt. */
-  readonly cleanup = Effect.fn("Journal.cleanup")({ self: this }, function* () {
+  readonly cleanup = Effect.fn("Journal.cleanup")({ self: this }, function* (mode?: CleanupMode) {
     const ui = yield* Terminal;
     const errors: Array<Error> = [];
     const attempt = (step: Effect.Effect<void, Error>) =>
@@ -139,6 +142,18 @@ export class Journal {
         onSuccess: () => true,
       });
 
+    // Recovery takes this lock too. Leave the snapshot for a live stop --volumes
+    // caller even if the original session owner has just exited.
+    if (
+      mode !== "owner" &&
+      (yield* io(() => Control.handedOff(this.store, this.id)).pipe(
+        Effect.mapError((error) => cleanupFailure([error])),
+      ))
+    ) {
+      return yield* Effect.fail(
+        cleanupFailure([new Error("Another stop command is finishing Compose teardown.")]),
+      );
+    }
     const claimed = yield* attempt(
       io(owner).pipe(
         Effect.flatMap(({ pid, startToken }) =>
@@ -198,25 +213,61 @@ export class Journal {
       );
     }
 
-    if (compose) {
+    if (mode === "volumes" && errors.length) {
+      return yield* Effect.fail(cleanupFailure(errors));
+    }
+
+    // Only the explicit stop process can remove data. If it exits before claiming the
+    // lock, normal recovery still tears down this snapshot and keeps the volumes.
+    const handoff =
+      compose &&
+      mode === "owner" &&
+      (yield* io(() => Control.handedOff(this.store, this.id)).pipe(
+        Effect.mapError((error) => cleanupFailure([...errors, error])),
+      ));
+    if (handoff) {
+      ui.info("The stop command will finish Compose teardown.");
+    } else if (compose) {
+      const volumes =
+        mode === "volumes"
+          ? yield* io(() => Compose.volumeNames(compose, this.store.snapshotFile)).pipe(
+              Effect.mapError((error) => cleanupFailure([...errors, error])),
+            )
+          : undefined;
       const execution = new Execution(this, AbortSignal.timeout(ComposeDownTimeoutMs));
-      const down = io(() =>
-        foreground(["portless", ...Compose.args(compose, "down")], {
+      if (volumes) {
+        yield* Compose.verifyVolumes(compose, volumes, {
           ...options,
-          execute: execution.run,
-          progress: "Stopping Containers",
-          ui,
-        }),
+          signal: execution.signal,
+        }).pipe(
+          Effect.provide(Capture.layer(execution.capture)),
+          Effect.mapError((error) => cleanupFailure([...errors, error])),
+        );
+      }
+      const down = io(() =>
+        foreground(
+          ["portless", ...Compose.args(compose, "down"), ...(volumes ? ["--volumes"] : [])],
+          {
+            ...options,
+            execute: execution.run,
+            progress: "Stopping Containers",
+            ui,
+          },
+        ),
       );
       yield* attempt(
         down.pipe(
           Effect.flatMap((code) =>
             code
               ? Effect.fail(new Error(`Compose shutdown exited ${code}`))
-              : Compose.finish(compose, {
-                  ...options,
-                  signal: AbortSignal.timeout(ComposeCheckTimeoutMs),
-                }),
+              : Compose.finish(
+                  compose,
+                  {
+                    ...options,
+                    signal: AbortSignal.timeout(ComposeCheckTimeoutMs),
+                  },
+                  volumes,
+                ),
           ),
           Effect.provide(Capture.layer(execution.capture)),
           Effect.andThen(this.commit((state) => ({ ...state, compose: undefined }))),
@@ -224,7 +275,7 @@ export class Journal {
       );
     }
 
-    if (!errors.length) {
+    if (!errors.length && !handoff) {
       yield* attempt(io(() => this.store.remove(this.state.id)));
     }
     if (errors.length) {

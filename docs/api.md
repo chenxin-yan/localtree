@@ -24,9 +24,10 @@ try {
 ```
 
 `start(command?)` returns a handle after startup. Passing a command overrides `run` for that
-invocation. With `services`, set each command on its service and omit the command argument. Check
-that the host applications respond before sending requests. Compose waits for configured health
-checks.
+invocation. With `services`, set each command on its service and omit the command argument. The
+handle is returned after configured
+[readiness checks](configuration.md#preparing-a-database-and-waiting-for-services) pass. Services
+without a check may still be warming up. Compose waits for configured health checks.
 
 | Handle member | Behavior                                                                       |
 | ------------- | ------------------------------------------------------------------------------ |

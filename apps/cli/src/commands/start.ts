@@ -6,13 +6,16 @@ export default defineCommand(
   (command) =>
     command
       .args({ name: "profile", type: "string", description: "Configuration profile to start" })
-      .flags({
-        name: "verbose",
-        type: "boolean",
-        description: "Show full commands and tool output during startup and shutdown",
-      })
+      .flags(
+        { name: "detach", type: "boolean", description: "Run in the background after startup" },
+        {
+          name: "verbose",
+          type: "boolean",
+          description: "Show full commands and tool output during startup and shutdown",
+        },
+      )
       .action(async ({ args, flags }) => {
         const { actions, run } = await import("@localtree/cli/run");
-        await run("start", actions.start(process.cwd(), args.profile), flags.verbose);
+        await run("start", actions.start(process.cwd(), args.profile, flags.detach), flags.verbose);
       }),
 );

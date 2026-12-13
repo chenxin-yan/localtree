@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { Data, Effect, Schema } from "effect";
@@ -61,6 +61,88 @@ const decodeModel = Schema.decodeUnknownEffect(
     ),
   ),
 );
+
+const decodeVolumes = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      name: Schema.optional(Schema.String),
+      volumes: Schema.optional(
+        Schema.Record(
+          Schema.String,
+          Schema.Struct({ name: Schema.String, external: Schema.optional(Schema.Boolean) }),
+        ),
+      ),
+    }),
+  ),
+);
+
+// Compose down --volumes can also delete explicitly named volumes shared by several projects.
+async function volumeNames(state: ComposeState | undefined, snapshot: string) {
+  if (state?.snapshot !== snapshot) {
+    throw new Error("Removing volumes requires this worktree’s saved Compose snapshot.");
+  }
+  let model: ReturnType<typeof decodeVolumes>;
+  try {
+    model = decodeVolumes(await readFile(snapshot, "utf8"));
+  } catch {
+    throw new Error("Cannot verify the volumes in the saved Compose snapshot.");
+  }
+  if (model.name !== undefined && model.name !== state.project) {
+    throw new Error("The saved Compose project does not match this session.");
+  }
+  const names = new Set<string>();
+  for (const [key, volume] of Object.entries(model.volumes ?? {})) {
+    if (!volume.external) {
+      if (volume.name !== `${state.project}_${key}`) {
+        throw new Error(
+          "Cannot remove a custom Compose volume that may be shared across worktrees.",
+        );
+      }
+      names.add(volume.name);
+    }
+  }
+  return names;
+}
+
+// Names can collide with volumes created outside this worktree. Require both
+// Compose labels on each existing named volume before allowing a destructive down.
+const verifyVolumes = Effect.fn("Compose.verifyVolumes")(function* (
+  state: ComposeState,
+  volumes: ReadonlySet<string>,
+  options: ExecutionOptions,
+) {
+  if (!volumes.size) {
+    return;
+  }
+  const execute = yield* Capture;
+  const result = yield* execute(
+    [
+      "docker",
+      "volume",
+      "ls",
+      "--filter",
+      `name=^${state.project}_`,
+      "--format",
+      '{{.Name}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.volume"}}',
+    ],
+    options,
+  );
+  if (result.code) {
+    return yield* new ComposeError({ message: "Cannot check Docker volume ownership." });
+  }
+  for (const line of result.stdout.split(/\r?\n/u)) {
+    const [name, project, key] = line.split("\t");
+    if (
+      name &&
+      volumes.has(name) &&
+      (project !== state.project || !key || name !== `${project}_${key}`)
+    ) {
+      return yield* new ComposeError({
+        message: "Refusing to remove a volume without matching Compose ownership labels.",
+      });
+    }
+  }
+});
 
 const ContainerSchema = Schema.Struct({ ID: Schema.String });
 const decodeContainers = Schema.decodeUnknownEffect(
@@ -231,6 +313,7 @@ const routes = Effect.fn("Compose.routes")(function* (
 const finish = Effect.fn("Compose.finish")(function* (
   state: ComposeState,
   options: ExecutionOptions,
+  volumes?: ReadonlySet<string>,
 ) {
   const execute = yield* Capture;
   const containers = yield* execute(
@@ -255,6 +338,19 @@ const finish = Effect.fn("Compose.finish")(function* (
     });
   }
 
+  // Docker can report success even when a volume is still in use.
+  if (volumes?.size) {
+    const result = yield* execute(
+      ["docker", "volume", "ls", "--filter", `name=^${state.project}_`, "--quiet"],
+      options,
+    );
+    if (result.code || result.stdout.split(/\r?\n/u).some((name) => volumes.has(name))) {
+      return yield* new ComposeError({
+        message: "Cannot confirm removal of this worktree’s Compose volumes.",
+      });
+    }
+  }
+
   const remaining = yield* routes(state, options);
 
   if (remaining.length) {
@@ -264,4 +360,15 @@ const finish = Effect.fn("Compose.finish")(function* (
   }
 });
 
-export const Compose = { args, bindings, finish, model, owns, prepare, routes, snapshot };
+export const Compose = {
+  args,
+  bindings,
+  finish,
+  model,
+  owns,
+  prepare,
+  routes,
+  snapshot,
+  verifyVolumes,
+  volumeNames,
+};

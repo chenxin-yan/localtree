@@ -9,7 +9,7 @@ const Guides = [
     name: "core",
     description: "Run apps and find their URLs.",
     content: `1. Run \`localtree status\` in the Git worktree. Reuse a running session with the requested profile.
-2. If idle, run \`localtree start\` in a separate terminal. Use \`localtree start <profile>\` for a named profile. Keep the process running.
+2. If idle, run \`localtree start\` in a separate terminal. Use \`localtree start <profile>\` for a named profile. Keep the process running, or use \`localtree start --detach\` to return after startup and \`localtree logs [service]\` for recent host output.
 3. Use \`localtree status\` to find URLs. Check the project’s HTTP endpoints and worker startup signals. A registered route alone does not prove readiness.
 4. Run existing scripts with \`localtree run api migrate\` or \`localtree run web test\`. With one service, use \`localtree run migrate\`. Pass arguments after \`--\`.
 5. For arbitrary commands, run \`localtree exec <command...>\` in the desired directory with the project environment.
@@ -49,9 +49,10 @@ If startup fails or cleanup is pending, run \`localtree skills get recovery\`.`,
 1. Apply the selected profile, start the proxy for managed HTTP apps, and resolve their URLs.
 2. Run \`hooks.bootstrap\` at the worktree root. Variables that reference container bindings are unavailable here.
 3. Start Compose, wait for containers to run or pass configured health checks, and resolve host ports.
-4. Run builds in service order with the resolved variables. Builds repeat on every start. Check the project’s migration and seed policy before automating either.
-5. Launch apps and workers together. Verify readiness separately.
-6. On stop, end host processes, run \`hooks.shutdown\` at the root, then bring down Compose. Hooks should tolerate retries.`,
+4. Run \`hooks.prepare\` at the root with resolved project variables, even without Compose. Use it for repeatable migrations. Verify the project’s seed policy before automating seeds.
+5. Run builds in service order. Launch independent services together.
+6. Wait for \`dependsOn\` service keys before launching dependents. Without \`ready\`, a spawned process counts as ready. Use \`"ready": { "http": "/health" }\` for a GET returning 2xx or \`"ready": { "log": "worker.started" }\` for a substring on stdout or stderr. Set \`timeoutMs\` inside \`ready\` to override 30 seconds. A timeout rolls back startup.
+7. On stop, end host processes, run \`hooks.shutdown\` at the root, then bring down Compose. Hooks should tolerate retries.`,
   },
   {
     name: "services",
@@ -63,8 +64,8 @@ Adapt this example to the project’s scripts and variable names.
 {
   "name": "studio",
   "services": {
-    "web": { "path": "apps/web", "primary": true, "env": { "VITE_API_URL": "\${api.url}" } },
-    "auth": { "path": "apps/web", "run": "pnpm emulate", "subdomain": "login" },
+    "web": { "path": "apps/web", "primary": true, "dependsOn": ["auth"], "env": { "VITE_API_URL": "\${api.url}" } },
+    "auth": { "path": "apps/web", "run": "pnpm emulate", "subdomain": "login", "ready": { "http": "/health" } },
     "api": "apps/api"
   },
   "profiles": {
@@ -103,14 +104,14 @@ Keep the project’s scripts, schemas, and secrets in place. Set worktree-specif
 Start with \`localtree start\`. From the worktree root, inspect services with \`localtree exec docker compose ps\`.
 For a custom file, use \`localtree exec docker compose -f compose.dev.yaml ps\`.
 Use the printed URLs. Fixed host port bindings can conflict across worktrees.
-Use \`localtree stop\` for teardown. Named volumes are retained.`,
+Use \`localtree stop\` for teardown. Named volumes are retained. Only when explicitly asked to delete data, use \`localtree stop --volumes\` on the active worktree. This affects all its profiles.`,
   },
   {
     name: "recovery",
     description: "Recover a failed session.",
     content: `Run \`localtree doctor\` in the affected worktree. Check \`localtree status\` for session details.
 
-- If a session is starting or running, inspect its terminal. Reuse it when possible.
+- If a session is starting or running, inspect its terminal or use \`localtree logs [service]\` for detached host services. Reuse it when possible.
 - If the owner crashed or cleanup is unfinished, run \`localtree stop\` to retry cleanup.
   Fix any reported shutdown hook or Docker failure, then retry the same command.
 - If no session exists, check the startup error and run \`localtree skills get setup\`.

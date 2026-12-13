@@ -1,6 +1,8 @@
 import { Effect, Result } from "effect";
 
+import { detach } from "@localtree/core/session/connect";
 import { launch } from "@localtree/core/session/launch";
+import { readLogs } from "@localtree/core/session/logs";
 import { packageScript } from "@localtree/core/session/script";
 import { stopSession } from "@localtree/core/session/stop";
 import { Store } from "@localtree/core/session/store";
@@ -17,9 +19,26 @@ function open(cwd: string) {
   return Effect.map(Workspaces.git(cwd), (git) => new Store(git));
 }
 
-export const start = Effect.fn("Actions.start")(function* (cwd: string, profile?: string) {
+export const logs = Effect.fn("Actions.logs")(function* (cwd: string, service?: string) {
+  const store = yield* open(cwd);
+  yield* io(() => readLogs(store, service));
+  return 0;
+});
+
+export const start = Effect.fn("Actions.start")(function* (
+  cwd: string,
+  profile?: string,
+  detached?: boolean,
+) {
   const ui = yield* Terminal;
   const watcher = yield* signals;
+  if (detached) {
+    if (ui.verbose) {
+      return yield* Effect.fail(new Error("Choose either --detach or --verbose."));
+    }
+    const pid = yield* io(() => detach({ cwd, profile, config: {} }, watcher.signal));
+    return yield* status(cwd, pid);
+  }
   return yield* launch(
     cwd,
     {},
@@ -97,16 +116,22 @@ export const script = Effect.fn("Actions.script")(function* (
   return yield* passthrough(task.cwd, task.command, task.env);
 });
 
-export const status = Effect.fn("Actions.status")(function* (cwd: string) {
+export const status = Effect.fn("Actions.status")(function* (cwd: string, detachedPid?: number) {
   const ui = yield* Terminal;
   const store = yield* open(cwd);
   const session = yield* io(() => store.read());
+  const alive = session && (yield* io(() => Store.alive(session)));
+  if (detachedPid && (!alive || session?.status !== "running" || session.pid !== detachedPid)) {
+    return yield* Effect.fail(new Error("Session already exited. Check `localtree logs`."));
+  }
   if (!session) {
     ui.info(`Worktree  ${store.workspace.root}`);
     ui.end("No active session. Run `localtree start` to begin.", "hint");
     return 0;
   }
-  const alive = yield* io(() => Store.alive(session));
+  if (detachedPid) {
+    ui.ready("Session running in the background. Use `localtree logs` for application output.");
+  }
   ui.panel("Session", {
     Workspace: ui.label(session.workspace),
     Profile: ui.label(session.profile ?? "default"),
@@ -130,7 +155,7 @@ export const status = Effect.fn("Actions.status")(function* (cwd: string) {
           if (url === null) {
             return [key, "Worker"];
           }
-          if (remaining.delete(url)) {
+          if (remaining.delete(url) || detachedPid) {
             return [key, url];
           }
           return [key, registered ? "Awaiting Route" : "Route Unavailable"];
@@ -154,7 +179,7 @@ export const status = Effect.fn("Actions.status")(function* (cwd: string) {
   return 0;
 });
 
-export const stop = Effect.fn("Actions.stop")(function* (cwd: string) {
+export const stop = Effect.fn("Actions.stop")(function* (cwd: string, volumes = false) {
   const ui = yield* Terminal;
   const store = yield* open(cwd);
   const session = yield* io(() => store.read());
@@ -165,15 +190,25 @@ export const stop = Effect.fn("Actions.stop")(function* (cwd: string) {
 
   const workspace = ui.label(session.workspace);
   const name = session.profile ? `${workspace} (${ui.label(session.profile)})` : workspace;
-  const result = yield* Effect.result(stopSession({ store, session }, "current"));
+  const result = yield* Effect.result(
+    stopSession({ store, session }, volumes ? "volumes" : "current"),
+  );
   if (Result.isFailure(result)) {
     if (!(result.failure instanceof AggregateError)) {
       return yield* Effect.fail(result.failure);
     }
     ui.error(result.failure.message);
-    ui.end("Cleanup incomplete. Run `localtree stop` to retry.", "error");
+    ui.end(
+      volumes
+        ? "Cleanup incomplete. Retry with `localtree stop --volumes` to remove volumes or `localtree stop` to keep them."
+        : "Cleanup incomplete. Run `localtree stop` to retry.",
+      "error",
+    );
     return 1;
   }
-  ui.end(`Stopped ${name}.`);
+  if (volumes && !result.success) {
+    return yield* Effect.fail(new Error("The session changed before volume removal."));
+  }
+  ui.end(volumes ? `Stopped ${name} and removed its Compose volumes.` : `Stopped ${name}.`);
   return 0;
 });
