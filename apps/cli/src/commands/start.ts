@@ -9,6 +9,11 @@ export default defineCommand(
       .flags(
         { name: "detach", type: "boolean", description: "Run in the background after startup" },
         {
+          name: "expose",
+          type: "boolean",
+          description: "Share all managed HTTP apps publicly through OpenTunnel",
+        },
+        {
           name: "verbose",
           type: "boolean",
           description: "Show full commands and tool output during startup and shutdown",
@@ -16,6 +21,6 @@ export default defineCommand(
       )
       .action(async ({ args, flags }) => {
         const { actions, run } = await import("@localtree/cli/run");
-        await run("start", actions.start(process.cwd(), args.profile, flags.detach), flags.verbose);
+        await run("start", actions.start(process.cwd(), args.profile, flags), flags.verbose);
       }),
 );

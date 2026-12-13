@@ -28,7 +28,7 @@ export const logs = Effect.fn("Actions.logs")(function* (cwd: string, service?: 
 export const start = Effect.fn("Actions.start")(function* (
   cwd: string,
   profile?: string,
-  detached?: boolean,
+  { detach: detached, expose }: { detach?: boolean; expose?: boolean } = {},
 ) {
   const ui = yield* Terminal;
   const watcher = yield* signals;
@@ -36,7 +36,10 @@ export const start = Effect.fn("Actions.start")(function* (
     if (ui.verbose) {
       return yield* Effect.fail(new Error("Choose either --detach or --verbose."));
     }
-    const pid = yield* io(() => detach({ cwd, profile, config: {} }, watcher.signal));
+    if (expose) {
+      ui.warn("Anyone with a public URL can access the exposed apps.");
+    }
+    const pid = yield* io(() => detach({ cwd, profile, expose, config: {} }, watcher.signal));
     return yield* status(cwd, pid);
   }
   return yield* launch(
@@ -47,6 +50,7 @@ export const start = Effect.fn("Actions.start")(function* (
       ui.ready("Session running. Press Ctrl+C to stop and clean up.");
     },
     profile,
+    { expose },
   ).pipe(
     Effect.match({
       onFailure(error) {
@@ -162,6 +166,9 @@ export const status = Effect.fn("Actions.status")(function* (cwd: string, detach
         }),
       );
       ui.panel("Services", fields);
+    }
+    if (session.publicUrls) {
+      ui.panel("Public URLs", session.publicUrls);
     }
     if (!registered) {
       ui.end("Application URLs unavailable. Run `localtree doctor` to check Portless.", "warning");

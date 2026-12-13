@@ -31,6 +31,7 @@ const SessionSchema = Schema.Struct({
   processes: Schema.Array(IdentitySchema),
   portlessCa: Schema.optional(Schema.String),
   profile: Schema.optional(Schema.String),
+  publicUrls: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   services: Schema.optional(Schema.Record(Schema.String, Schema.NullOr(Schema.String))),
   root: Schema.String,
   shutdown: Schema.optional(Schema.String),

@@ -6,6 +6,7 @@ export interface SessionOptions {
   cwd: string;
   config: Extension;
   profile?: string;
+  expose?: boolean;
 }
 
 export type Request =
@@ -23,7 +24,7 @@ export interface Failure {
 
 export type Response =
   | { type: "detached" }
-  | { type: "ready"; session: Pick<Running, "workspace" | "env" | "profile"> }
+  | { type: "ready"; session: Pick<Running, "workspace" | "env" | "profile" | "publicUrls"> }
   | { type: "exit"; result: Result }
   | { type: "error"; error: Failure }
   | { type: "result"; id: number; result: ProcessResult }

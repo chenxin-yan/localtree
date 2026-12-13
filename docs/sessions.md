@@ -24,6 +24,52 @@ Only detached sessions save host application logs. Localtree keeps up to 1 MiB p
 worktree’s [session state directory](#session-state). Logs can contain sensitive application output.
 They remain available after stop until the next start in that worktree.
 
+## Public Sessions
+
+Run `localtree start --expose` or `localtree start preview --expose` to share the selected profile’s
+HTTP apps through [OpenTunnel](https://github.com/anomalyco/opentunnel). Localtree includes the
+OpenTunnel client. Anyone with a public URL can reach the app, so check your apps for private data
+and development tools before sharing.
+
+Localtree shares the single root app or every HTTP app in `services`, including non-primary apps.
+Workers with `proxy: false` and Compose containers stay local. If you rely on workspace discovery or
+a standalone `run` command, [declare your apps](configuration.md#services) before using `--expose`.
+Localtree requires at least one managed HTTP app. On macOS and Linux, Localtree uses `lsof` to
+verify which app owns each port. Install it if it is missing.
+
+Each session gets new public URLs. In the [web and API example](../README.md#web-and-api),
+`${api.url}` and `${web.url}` resolve to public URLs for both builds and running apps. This also
+affects server-to-server requests. `--expose` adds no environment variables. Choose which URLs each
+app receives in [project or service `env`](configuration.md#environment-and-startup).
+
+OpenTunnel stores its certificate and credentials in a separate profile for each worktree. Localtree
+reuses this identity across sessions. The tunnel starts forwarding once startup checks pass and all
+HTTP apps listen on their assigned ports. Builds and readiness checks must work before public URLs
+are reachable. Use `localtree start --expose --detach` to keep sharing in the background.
+
+Use `localtree status` or `localtree list` to find local and public URLs. Stop the session to close
+the tunnel. Omit `--expose` on the next start to use local URLs again.
+
+### Vite Hostnames
+
+If Vite rejects the public hostname, pass the web app its own URL. If you run a single root app
+without `services`, [declare it as a service](configuration.md#services) first. For a service named
+`web`, add `"APP_URL": "${web.url}"` to its `env` in `localtree.json`. You can choose any variable
+name.
+
+In `vite.config.ts`, read that variable and allow the exact hostname. Keep any existing entries. If
+you set `preview.allowedHosts` separately, add the hostname there too.
+
+```ts
+const appUrl = process.env.APP_URL;
+
+export default {
+  server: {
+    allowedHosts: appUrl ? [new URL(appUrl).hostname] : [],
+  },
+};
+```
+
 ## Package Scripts
 
 Use `localtree run api migrate` to run the `migrate` script from the active `api` package. Use the

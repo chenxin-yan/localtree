@@ -187,6 +187,9 @@ importers:
       '@localtree/support':
         specifier: workspace:*
         version: link:packages/support
+      '@opentunnel/client':
+        specifier: 0.7.0
+        version: 0.7.0(effect@4.2.1)
       '@types/cross-spawn':
         specifier: ^6.0.6
         version: 6.0.6
@@ -262,6 +265,9 @@ importers:
       '@localtree/support':
         specifier: workspace:*
         version: link:../support
+      '@opentunnel/client':
+        specifier: 0.7.0
+        version: 0.7.0(effect@4.2.1)
       c12:
         specifier: 4.0.0-rc.2
         version: 4.0.0-rc.2(magicast@0.5.5)
@@ -648,6 +654,21 @@ packages:
         optional: true
       vite-plus:
         optional: true
+
+  '@opentunnel/client@0.7.0':
+    resolution: {integrity: sha512-JAbqkXbmawcZAMjFYHcANtcYHleV7JvdoZVWj4kc2ne/TNGoID85x5Qe/+4e04yOaMWRETjAWqYlYDycSst4hw==}
+    engines: {bun: '>=1.4.0', node: '>=22'}
+    peerDependencies:
+      effect: ^4.0.0
+      undici: '>=7.0.0'
+    peerDependenciesMeta:
+      undici:
+        optional: true
+
+  '@opentunnel/protocol@0.7.0':
+    resolution: {integrity: sha512-U/ohurqlQQO521DpKZkPMn8pgKs8ekE/8xz2uq7yUY8e1kWGWt2052COx/P52s08qFs9QJMEV9KO5VW5AFrJvg==}
+    peerDependencies:
+      effect: ^4.0.0
 
   '@oxc-project/runtime@0.162.0':
     resolution: {integrity: sha512-o6+hnD1eCYuFzUm3I6gOKMgeodCgG3AbUm0I4DeK9XPZIlmKygDnw9M/1FBBKFoNmPrphUSxfcsSV6vg6XqcVw==}
@@ -2373,6 +2394,15 @@ snapshots:
       vite-plus: 1.10.0(@types/node@26.6.6)(@vitest/ui@5.1.2)(esbuild@0.28.2)(tsx@4.23.15)(typescript@7.0.2)(yaml@2.9.1)
     transitivePeerDependencies:
       - eslint
+
+  '@opentunnel/client@0.7.0(effect@4.2.1)':
+    dependencies:
+      '@opentunnel/protocol': 0.7.0(effect@4.2.1)
+      effect: 4.2.1
+
+  '@opentunnel/protocol@0.7.0(effect@4.2.1)':
+    dependencies:
+      effect: 4.2.1
 
   '@oxc-project/runtime@0.162.0': {}
 

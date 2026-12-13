@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@localtree/support": "workspace:*",
+    "@opentunnel/client": "0.7.0",
     "c12": "4.0.0-rc.2",
     "effect": "^4.2.1",
     "proper-lockfile": "^4.1.2",

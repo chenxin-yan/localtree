@@ -47,6 +47,9 @@ describe("programmatic lifecycle", () => {
     const { root, project } = await setup();
     await rm(path.join(root, "package.json"));
     const first = project.name("first").extend({ run: "exit 3" });
+    await expect(first.run({ expose: true })).rejects.toThrow(
+      "Exposure requires at least one managed HTTP service.",
+    );
     await expect(first.run("exit 7")).resolves.toEqual({ code: 7 });
     await expect(first.run()).resolves.toEqual({ code: 3 });
     await expect(new Api.Localtree(root).name("second").run("exit 5")).resolves.toEqual({

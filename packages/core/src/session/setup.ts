@@ -7,6 +7,7 @@ import { Portless } from "@localtree/core/portless";
 import { Services } from "@localtree/core/services";
 import type { Execution } from "@localtree/core/session/execution";
 import type { Journal } from "@localtree/core/session/lifecycle";
+import { prepareTunnel } from "@localtree/core/session/tunnel";
 import { variables } from "@localtree/core/workspace/env";
 import type { Workspace } from "@localtree/core/workspace/resolve";
 import { io } from "@localtree/support/io";
@@ -20,6 +21,7 @@ interface Runtime {
   processes: Execution;
   snapshot: string;
   profile?: string;
+  expose?: boolean;
 }
 
 export const setup = Effect.fn("Session.setup")(function* (
@@ -54,6 +56,9 @@ export const setup = Effect.fn("Session.setup")(function* (
   }
 
   const proxied = services.flatMap(({ key, hostname }) => (hostname ? [{ key, hostname }] : []));
+  if (runtime.expose && !proxied.length) {
+    return yield* Effect.fail(new Error("Exposure requires at least one managed HTTP service."));
+  }
   const wrapper = proxied.length ? yield* io(() => Portless.executable(options)) : undefined;
   const version =
     compose || proxied.length || main === "portless"
@@ -86,7 +91,11 @@ export const setup = Effect.fn("Session.setup")(function* (
     inherited.NODE_EXTRA_CA_CERTS ??= portlessCa;
     options.env.NODE_EXTRA_CA_CERTS ??= portlessCa;
   }
-  const initial = { ...Services.environment(config.env, urls), ...generated };
+  const tunnel = runtime.expose
+    ? yield* prepareTunnel(urls, workspace.root, processes.signal)
+    : undefined;
+  const resolved = tunnel?.publicUrls ?? urls;
+  const initial = { ...Services.environment(config.env, resolved), ...generated };
   Object.assign(options.env, initial);
   yield* journal.prepare(initial, config.hooks.shutdown, undefined, portlessCa);
   const bootstrap = config.hooks.bootstrap;
@@ -130,7 +139,7 @@ export const setup = Effect.fn("Session.setup")(function* (
   if (infrastructure) {
     ui.panel("Infrastructure", infrastructure);
   }
-  const env = { ...Services.environment(config.env, urls, bindings), ...generated };
+  const env = { ...Services.environment(config.env, resolved, bindings), ...generated };
   if (containers.length) {
     yield* journal.prepare(env, config.hooks.shutdown, snapshot);
   }
@@ -150,7 +159,7 @@ export const setup = Effect.fn("Session.setup")(function* (
     services,
     Effect.fn(function* (service) {
       const { key, cwd, command, build } = service;
-      const overrides = Services.environment(service.env, urls, bindings);
+      const overrides = Services.environment(service.env, resolved, bindings);
       const settings = {
         cwd,
         env: Packages.localEnvironment({ ...inherited, ...env, ...overrides }, cwd, workspace.root),
@@ -189,5 +198,14 @@ export const setup = Effect.fn("Session.setup")(function* (
   }
   // Only persist configured overrides. Shell variables and runner secrets stay in their processes.
   const packages = Object.fromEntries(applications.map((app) => [app.key, app.package]));
-  return { env, portlessCa, main, applications, infrastructure, services: labels, packages };
+  return {
+    env,
+    portlessCa,
+    main,
+    applications,
+    infrastructure,
+    services: labels,
+    packages,
+    tunnel,
+  };
 });

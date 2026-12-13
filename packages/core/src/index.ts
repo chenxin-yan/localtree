@@ -1,4 +1,5 @@
 export { Localtree, localtree } from "@localtree/core/localtree";
+export type { StartOptions } from "@localtree/core/localtree";
 
 export type { Config, Extension, Profile, ServiceDefinition } from "@localtree/core/config/types";
 

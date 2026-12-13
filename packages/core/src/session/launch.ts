@@ -25,13 +25,14 @@ export interface Result {
 export interface Running {
   readonly profile?: string;
   readonly workspace: Workspace;
+  readonly publicUrls?: Record<string, string>;
   readonly env: Record<string, string>;
   readonly exited: Promise<Result>;
   exec: (command: Array<string>) => Promise<ProcessResult>;
   stop: () => Promise<Result>;
 }
 
-export type Active = Pick<Running, "profile" | "workspace" | "env" | "exec">;
+export type Active = Pick<Running, "profile" | "workspace" | "env" | "exec" | "publicUrls">;
 
 const KeepAliveIntervalMs = 60_000;
 
@@ -84,7 +85,7 @@ export const launch = Effect.fn("Session.launch")(function* (
   signal: AbortSignal,
   ready: (session: Active) => void,
   profile?: string,
-  detached?: boolean,
+  { detached, expose }: { detached?: boolean; expose?: boolean } = {},
 ) {
   const git = yield* Workspaces.git(cwd);
   const store = new Store(git);
@@ -104,9 +105,10 @@ export const launch = Effect.fn("Session.launch")(function* (
           Effect.sync(() => new Execution(journal, signal, logs)),
           (execution) => Effect.promise(() => execution.stop()),
         );
-        const { env, portlessCa, main, applications, services, infrastructure, packages } =
+        const { env, portlessCa, main, applications, services, infrastructure, packages, tunnel } =
           yield* setup(config, workspace, {
             profile,
+            expose,
             journal,
             processes,
             snapshot: store.snapshotFile,
@@ -121,14 +123,52 @@ export const launch = Effect.fn("Session.launch")(function* (
           }
           return undefined;
         });
-        yield* journal.activate(processes.signal, { services, infrastructure, packages });
-        ready({
-          env: { ...env },
-          profile,
-          exec: (command) => processes.capture(command, options),
-          workspace,
+        const activate = Effect.gen(function* () {
+          const publicUrls = tunnel?.publicUrls;
+          yield* journal.activate(processes.signal, {
+            services,
+            infrastructure,
+            packages,
+            publicUrls,
+          });
+          if (publicUrls) {
+            ui.panel("Public URLs", publicUrls);
+          }
+          ready({
+            env: { ...env },
+            profile,
+            publicUrls,
+            exec: (command) => processes.capture(command, options),
+            workspace,
+          });
         });
-        return yield* application ? io(() => application.exited) : untilStopped(processes.signal);
+        if (!tunnel || !application) {
+          yield* activate;
+          return yield* application ? io(() => application.exited) : untilStopped(processes.signal);
+        }
+        // An application may exit before its route appears or while the bridge attaches.
+        let published = false;
+        const sharing = Effect.gen(function* () {
+          const connection = yield* tunnel
+            .connect(journal.processes, options)
+            .pipe(Effect.provide(Capture.layer(processes.capture)));
+          yield* activate;
+          published = true;
+          yield* connection.closed;
+          return yield* Effect.fail(new Error("OpenTunnel closed unexpectedly."));
+        });
+        // Cancel publication as soon as a service exits, before waiting for its siblings.
+        yield* Effect.raceFirst(
+          io(() => application.stopping),
+          sharing,
+        );
+        const code = yield* io(() => application.exited);
+        if (!published) {
+          return yield* Effect.fail(
+            new Error(`Service exited with code ${code} before exposure was ready.`),
+          );
+        }
+        return code;
       }),
     );
 

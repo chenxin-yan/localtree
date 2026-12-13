@@ -39,6 +39,10 @@ export const list = Effect.fn("Actions.list")(function* () {
       ...(status !== "stale" && { PID: String(session.pid) }),
       ...(registered === undefined && { URLs: "Unavailable" }),
       ...(registered?.length && { URLs: registered.join("\n") }),
+      ...(status === "running" &&
+        session.publicUrls && {
+          "Public URLs": Object.values(session.publicUrls).join("\n"),
+        }),
     });
   }
   for (const error of errors) {
