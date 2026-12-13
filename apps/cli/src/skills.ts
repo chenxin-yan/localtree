@@ -10,10 +10,10 @@ const Guides = [
     description: "Run apps and find their URLs.",
     content: `1. Run \`localtree status\` in the Git worktree. Reuse a running session with the requested profile.
 2. If idle, run \`localtree start\` in a separate terminal. Use \`localtree start <profile>\` for a named profile. Keep the process running.
-3. Run \`localtree status\` to find this worktree’s application URLs. Verify the app responds before sharing its URL.
+3. Use \`localtree status\` to find URLs. Check the project’s HTTP endpoints and worker startup signals. A registered route alone does not prove readiness.
 4. Run existing scripts with \`localtree run api migrate\` or \`localtree run web test\`. With one service, use \`localtree run migrate\`. Pass arguments after \`--\`.
 5. For arbitrary commands, run \`localtree exec <command...>\` in the desired directory with the project environment.
-6. Stop only sessions you started. Press Ctrl+C in the owning terminal or run \`localtree stop\` in the same worktree.
+6. After verification, stop sessions you started unless asked to leave them running. Press Ctrl+C in the owning terminal or run \`localtree stop\` in the same worktree. Leave reused sessions running.
 
 Run \`localtree list\` from any directory to find sessions across projects.
 If startup fails or cleanup is pending, run \`localtree skills get recovery\`.`,
@@ -21,18 +21,37 @@ If startup fails or cleanup is pending, run \`localtree skills get recovery\`.`,
   {
     name: "setup",
     description: "Configure this worktree.",
-    content: `1. Check the worktree root for \`localtree.json\`, \`package.json\`, and Compose files.
-   If \`localtree.json\` is absent, check for \`localtree.config.*\`. The config file takes precedence over \`package.json\`.
-2. If the project has no Localtree settings, run \`localtree init --json\`. Review the proposal and save it with \`localtree init --yes\` if it fits.
-   For manual setup, set a short lowercase project name starting with a letter. For example, add
-   \`"localtree": { "name": "myapp" }\` to \`package.json\`. Replace \`myapp\` with the project name.
-3. For one app with a \`dev\` script, the name is enough. Portless assigns the app a URL.
-   For a custom HTTP command, add \`"services": { "web": { "run": "node server.js" } }\`.
-   Make sure the server listens on \`PORT\`.
-   For multiple apps or profiles, read \`localtree skills get services\`.
-   For containers, run \`localtree skills get compose\` before starting the session.
-4. Run \`localtree doctor\` and resolve any failed checks.
-5. Follow \`localtree skills get core\` to start and verify the project.`,
+    content: `1. Check global and project versions of Localtree and Portless. A project install can shadow a global one.
+   For project installs, use the package runner throughout, including in documentation. For example, check \`pnpm exec localtree --version\` and \`pnpm exec portless --version\`. HTTP and Compose need Portless 0.18.1+.
+2. Read the existing development scripts, package manifests, Compose files, and environment schemas such as \`.env.schema\`. Identify emulators, workers, migrations, seed steps, readiness checks, and cleanup. Preserve scripts and loaders. Keep secrets private.
+3. Check for \`localtree.json\`, \`localtree.config.*\`, and the \`localtree\` field in \`package.json\`. If none exist, run \`localtree init --json\`.
+   Compare its suggestions with the current workflow. It can miss secondary scripts in the same package and variables outside \`.env.example\`. Only use \`localtree init --yes\` if the proposal fits.
+4. For manual setup of one app with a \`dev\` script, \`"localtree": { "name": "myapp" }\` in \`package.json\` is enough. For a custom HTTP command, set \`"services": { "web": { "run": "node server.js" } }\`.
+   Read \`localtree skills get config\` for startup order, \`localtree skills get services\` for multiple apps and environment loaders, and \`localtree skills get compose\` for containers.
+5. Resolve \`localtree doctor\` failures, then follow \`localtree skills get core\` to verify the project. Report URLs, session state, and any remaining gaps.`,
+  },
+  {
+    name: "config",
+    description: "Settings and startup order.",
+    content: `Use \`localtree.json\` at the worktree root. If absent, Localtree checks \`localtree.config.*\`. File settings override the \`localtree\` field in \`package.json\`.
+
+- \`name\` is required. Use up to 43 lowercase letters, digits, or single hyphens. Start with a letter and end with a letter or digit.
+- \`services\` maps a service key to a directory or an object. Each \`path\` defaults to the root. The optional \`build\` and \`run\` commands execute there. By default, \`run\` uses the package’s \`dev\` script.
+- Set \`primary: true\` on one HTTP service for the root hostname, or choose a \`subdomain\`. Omit both for a worker with \`proxy: false\`. Custom servers must listen on \`PORT\`.
+- Without \`services\`, a top-level \`run\` executes a shell command. A top-level \`build\` makes the root app a managed HTTP service.
+- \`env\` maps names to strings. Project values override inherited variables. Service values override project values. Reference an HTTP service by key with \`\${api.url}\` and containers with \`\${postgres.host}\` and \`\${postgres.port}\`.
+- Localtree sets \`WORKSPACE_NAME\`, \`COMPOSE_PROJECT_NAME\`, and \`PORTLESS_PREFIX\` automatically.
+- \`compose: {}\` enables Docker Compose. Use \`compose.files\` and \`compose.profiles\` for lists of files and Docker profiles.
+- \`profiles\` maps names to overrides. Services, environment variables, and hooks merge by key. Compose settings replace the base settings. Use \`false\` to disable a service or Compose.
+
+## Startup and cleanup
+
+1. Apply the selected profile, start the proxy for managed HTTP apps, and resolve their URLs.
+2. Run \`hooks.bootstrap\` at the worktree root. Variables that reference container bindings are unavailable here.
+3. Start Compose, wait for containers to run or pass configured health checks, and resolve host ports.
+4. Run builds in service order with the resolved variables. Builds repeat on every start. Check the project’s migration and seed policy before automating either.
+5. Launch apps and workers together. Verify readiness separately.
+6. On stop, end host processes, run \`hooks.shutdown\` at the root, then bring down Compose. Hooks should tolerate retries.`,
   },
   {
     name: "services",
@@ -45,6 +64,7 @@ Adapt this example to the project’s scripts and variable names.
   "name": "studio",
   "services": {
     "web": { "path": "apps/web", "primary": true, "env": { "VITE_API_URL": "\${api.url}" } },
+    "auth": { "path": "apps/web", "run": "pnpm emulate", "subdomain": "login" },
     "api": "apps/api"
   },
   "profiles": {
@@ -53,15 +73,22 @@ Adapt this example to the project’s scripts and variable names.
 }
 \`\`\`
 
-- A path uses the package’s \`dev\` script. Portless wraps HTTP commands automatically.
+- Both \`web\` and \`auth\` run in \`apps/web\`. The first uses the package’s \`dev\` script and the second starts the emulator. Portless wraps HTTP commands automatically.
 - A single HTTP service gets the root hostname by default. With several, mark one \`primary\` or use subdomains for all.
 - Set \`proxy: false\` for workers. Reference HTTP URLs by service key, even with a custom subdomain.
-- Service \`env\` applies during build and run. Put variables needed by \`localtree exec\` in project \`env\`.
 - Profiles inherit settings. Use \`false\` to disable a service or Compose. Replace references to disabled services.
 - Run \`localtree doctor <profile>\` and \`localtree start <profile>\`. Omit the profile for base settings.
 - Run \`localtree run <service> <script>\` to use the service’s directory, package manager, URLs, and Compose bindings. Use the service key even if the subdomain differs.
-- Keep Varlock, dotenvx, Node \`--env-file\`, or Bun in each script that needs it. Avoid \`dotenvx run --overload\` and fixed ports. Let wrapped Vite commands forward the assigned port.
-- Check \`localtree status\` and verify the actual responses. Use another worktree to run a second profile.`,
+- Check \`localtree status\` and verify the actual responses. Use another worktree to run a second profile.
+
+## Environment loaders
+
+Keep the project’s scripts, schemas, and secrets in place. Set worktree-specific values in Localtree. For example, \`varlock run -- vite\` receives \`VITE_API_URL\` as if the shell had exported it. Copying defaults like \`AWS_PROFILE\` into Localtree can hide a developer’s \`.env\` override.
+
+- Builds, services, and \`localtree run\` receive project and service \`env\`. \`localtree exec\` receives project \`env\` in the current directory.
+- With a managed HTTPS app and Portless 0.19+, Localtree supplies the proxy CA via \`NODE_EXTRA_CA_CERTS\` to builds, workers, hooks, \`run\`, and \`exec\` unless already set.
+- Loaders run inside each command. A test or migration cannot inherit values loaded privately by the dev server.
+- Varlock and dotenv normally keep inherited values. Check for flags like \`dotenvx run --overload\` or inline assignments that might replace worktree URLs or ports. Keep Vite’s assigned port intact.`,
   },
   {
     name: "compose",

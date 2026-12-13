@@ -32,7 +32,8 @@ describe("cli", () => {
     const [root, state] = await Promise.all([createTempDir(), createTempDir()]);
     const guides = [
       ["core", "localtree status"],
-      ["setup", "package.json"],
+      ["setup", "localtree skills get config"],
+      ["config", "hooks.bootstrap"],
       ["services", "${api.url}"],
       ["compose", "localtree exec docker compose ps"],
       ["recovery", "localtree stop"],

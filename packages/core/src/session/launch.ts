@@ -9,10 +9,10 @@ import { Journal, cleanupFailure } from "@localtree/core/session/lifecycle";
 import { withLock, running } from "@localtree/core/session/lock";
 import { setup } from "@localtree/core/session/setup";
 import { Store } from "@localtree/core/session/store";
+import { sessionEnvironment } from "@localtree/core/workspace/env";
 import { Workspaces } from "@localtree/core/workspace/resolve";
 import type { Workspace } from "@localtree/core/workspace/resolve";
 import { io } from "@localtree/support/io";
-import { inherit } from "@localtree/support/process/env";
 import type { ProcessResult } from "@localtree/support/process/run";
 import { Terminal } from "@localtree/support/ui";
 import { toError } from "@localtree/support/utils/error";
@@ -101,17 +101,14 @@ export const launch = Effect.fn("Session.launch")(function* (
           Effect.sync(() => new Execution(journal, signal)),
           (execution) => Effect.promise(() => execution.stop()),
         );
-        const { env, main, applications, services, infrastructure, packages } = yield* setup(
-          config,
-          workspace,
-          {
+        const { env, portlessCa, main, applications, services, infrastructure, packages } =
+          yield* setup(config, workspace, {
             profile,
             journal,
             processes,
             snapshot: store.snapshotFile,
-          },
-        ).pipe(Effect.provide(Capture.layer(processes.capture)));
-        const options = { cwd: workspace.root, env: { ...inherit(), ...env } };
+          }).pipe(Effect.provide(Capture.layer(processes.capture)));
+        const options = { cwd: workspace.root, env: sessionEnvironment({ env, portlessCa }) };
         const application = yield* io(async () => {
           if (applications.length) {
             return await processes.startServices(applications, ui);

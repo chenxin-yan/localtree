@@ -40,8 +40,7 @@ describe("environmentWarnings", () => {
       profile: "preview",
       expected: [
         'Service "web" also defines PORT in its environment files. Keep the inherited session values to avoid worktree conflicts.',
-        'Service "web" uses dotenvx --overload during build. Remove --overload or -o to keep worktree variables.',
-        'Service "web" also defines API_URL in its environment files. Keep the inherited session values to avoid worktree conflicts.',
+        'Service "web" uses dotenvx --overload during build. This can replace inherited session values. Check the source of API_URL.',
       ],
     },
   ])("selects the env files for profile $profile", async ({ profile, expected }) => {
@@ -84,9 +83,30 @@ describe("environmentWarnings", () => {
     expect(await warnings()).toEqual([
       'Service "api" already sets HOST. Remove these settings from the shell or configuration so Portless can assign them.',
       'Service "api" also defines WORKSPACE_NAME in its environment files. Keep the inherited session values to avoid worktree conflicts.',
-      'Service "jobs" also defines DATABASE_URL in its environment files. Keep the inherited session values to avoid worktree conflicts.',
+      'Service "jobs" also defines DATABASE_URL in its environment files. Loaders that preserve inherited values use the session settings. Omit developer defaults from Localtree env.',
     ]);
     expect(await readdir(root)).not.toContain("executed");
+  });
+
+  it("distinguishes inherited defaults from explicit file overrides across loaders", async () => {
+    const { root, app, warnings } = await setup();
+    await writeConfig(root, {
+      name: "studio",
+      env: { AWS_PROFILE: "project-secret" },
+      services: {
+        web: { path: "app", run: "varlock run -- node app.js" },
+        api: { run: "dotenv run -f .env.api --override -- node api.js" },
+        jobs: { proxy: false, run: "dotenv -e .env.jobs -- node jobs.js --override" },
+      },
+    });
+    await writeFile(path.join(app, ".env.local"), "AWS_PROFILE=personal-secret\n");
+    await writeFile(path.join(root, ".env.api"), "AWS_PROFILE=api-secret\n");
+    await writeFile(path.join(root, ".env.jobs"), "AWS_PROFILE=job-secret\n");
+    expect(await warnings()).toEqual([
+      'Service "web" also defines AWS_PROFILE in its environment files. Loaders that preserve inherited values use the session settings. Omit developer defaults from Localtree env.',
+      'Service "api" uses dotenv --override during run. This can replace inherited session values. Check the source of AWS_PROFILE.',
+      'Service "jobs" also defines AWS_PROFILE in its environment files. Loaders that preserve inherited values use the session settings. Omit developer defaults from Localtree env.',
+    ]);
   });
 
   it("leaves worker ports, disabled env files and flags after the runner separator alone", async () => {
@@ -100,6 +120,7 @@ describe("environmentWarnings", () => {
           env: { PORT: "3000", INTERNAL: "test" },
         },
         queue: { proxy: false, run: "dotenvx run -- node worker.cjs --overload --port 8000" },
+        mail: { proxy: false, run: "dotenv run node mail.cjs --override" },
       },
     });
     await writeFile(path.join(root, ".env"), "INTERNAL=secret\nPORT=3000\n");

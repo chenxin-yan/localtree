@@ -1,6 +1,6 @@
 import { Packages } from "@localtree/core/packages";
 import type { Session } from "@localtree/core/session/schema";
-import { inherit } from "@localtree/support/process/env";
+import { sessionEnvironment } from "@localtree/core/workspace/env";
 
 export async function packageScript(session: Session, target: Array<string>, args: Array<string>) {
   const packages = session.packages;
@@ -38,7 +38,7 @@ export async function packageScript(session: Session, target: Array<string>, arg
   }
   command.push(...args);
   const env = Packages.localEnvironment(
-    { ...inherit(), ...session.env, ...service?.env },
+    { ...sessionEnvironment(session), ...service?.env },
     cwd,
     session.root,
   );

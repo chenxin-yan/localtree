@@ -12,6 +12,7 @@ import type { Workspace } from "@localtree/core/workspace/resolve";
 import { io } from "@localtree/support/io";
 import { inherit } from "@localtree/support/process/env";
 import { foreground } from "@localtree/support/process/foreground";
+import type { ExecutionOptions } from "@localtree/support/process/run";
 import { Terminal } from "@localtree/support/ui";
 
 interface Runtime {
@@ -32,7 +33,7 @@ export const setup = Effect.fn("Session.setup")(function* (
   const { services, containers, main } = yield* Services.plan(config, workspace);
   const generated = variables(workspace);
   const inherited = inherit();
-  const options = {
+  const options: ExecutionOptions = {
     cwd: workspace.root,
     env: { ...inherited, ...Services.environment(config.env, {}), ...generated },
     signal: processes.signal,
@@ -53,9 +54,11 @@ export const setup = Effect.fn("Session.setup")(function* (
   }
 
   const proxied = services.flatMap(({ key, hostname }) => (hostname ? [{ key, hostname }] : []));
-  if (compose || proxied.length || main === "portless") {
-    yield* Portless.check(options);
-  }
+  const wrapper = proxied.length ? yield* io(() => Portless.executable(options)) : undefined;
+  const version =
+    compose || proxied.length || main === "portless"
+      ? yield* Portless.check(options, wrapper)
+      : undefined;
   // A cold proxy can change scheme, domain and port on startup. Resolve the actual
   // URLs before any build embeds them, including when services reference each other.
   if (proxied.length) {
@@ -75,9 +78,17 @@ export const setup = Effect.fn("Session.setup")(function* (
       { concurrency: 4 },
     ),
   );
+  const portlessCa =
+    version && Object.values(urls).some((url) => url.startsWith("https://"))
+      ? yield* Portless.certificate(version, options)
+      : undefined;
+  if (portlessCa) {
+    inherited.NODE_EXTRA_CA_CERTS ??= portlessCa;
+    options.env.NODE_EXTRA_CA_CERTS ??= portlessCa;
+  }
   const initial = { ...Services.environment(config.env, urls), ...generated };
   Object.assign(options.env, initial);
-  yield* journal.prepare(initial, config.hooks.shutdown);
+  yield* journal.prepare(initial, config.hooks.shutdown, undefined, portlessCa);
   const bootstrap = config.hooks.bootstrap;
   if (bootstrap !== undefined) {
     const code = yield* io(() => foreground(bootstrap, step));
@@ -142,7 +153,10 @@ export const setup = Effect.fn("Session.setup")(function* (
       }
       return {
         key,
-        command,
+        command:
+          wrapper && service.hostname && Array.isArray(command)
+            ? [wrapper, ...command.slice(1)]
+            : command,
         options: settings,
         url: urls[key],
         package: { cwd, manager: service.manager, env: overrides },
@@ -160,5 +174,5 @@ export const setup = Effect.fn("Session.setup")(function* (
   }
   // Only persist configured overrides. Shell variables and runner secrets stay in their processes.
   const packages = Object.fromEntries(applications.map((app) => [app.key, app.package]));
-  return { env, main, applications, infrastructure, services: labels, packages };
+  return { env, portlessCa, main, applications, infrastructure, services: labels, packages };
 });

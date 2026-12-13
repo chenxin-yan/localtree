@@ -20,13 +20,17 @@ Paste this into your coding agent.
 ```md
 # Set Up Localtree
 
-1. Check for Node.js 24+ and Git 2.31+. Reuse existing Localtree and Portless 0.18.1+ installs. Add
-   missing tools as dev dependencies with the project’s package manager.
-2. For project installs, use the package manager’s runner (e.g. `npx localtree`). Follow
-   `localtree skills get setup`. Preserve existing scripts and settings.
-3. Resolve any `localtree doctor` failures. Verify the apps and report their URLs or any blockers.
-4. Add **Local Development** to `AGENTS.md` or `CLAUDE.md`. Include the project’s commands to start
-   apps, find URLs, and discover guides with `localtree skills`.
+1. Check Node.js 24+, Git 2.31+, and both project and global installs of Localtree and Portless. A
+   project dependency can shadow a newer global version. Reuse compatible installs and add missing
+   tools as dev dependencies. Verify Portless 0.18.1+ for HTTP or Compose.
+2. Follow `localtree skills get setup`. Compare the proposal with existing development scripts,
+   workers, emulators, environment schemas, migrations, and seed steps. Preserve scripts and
+   loaders.
+3. Resolve `localtree doctor` failures. Verify apps and workers, then stop sessions you started for
+   verification unless asked to leave them running. Report URLs, session state, and blockers.
+4. Add **Local Development** to `AGENTS.md` or `CLAUDE.md` with commands to start apps, find URLs,
+   and list guides. For project installs, use the project’s runner (e.g. `pnpm exec localtree` or
+   `npx localtree`) for every command you run and document.
 ```
 
 ### Manual Installation
@@ -100,9 +104,13 @@ localtree run web test
 localtree run web test -- --watch
 ```
 
-With one service, use `localtree run migrate`. Localtree uses the service’s directory, package
-manager, and active environment. Keep
-[environment loaders](docs/configuration.md#environment-runners) in your scripts.
+With one service, use `localtree run migrate`. Localtree runs the script in the service’s directory
+with its package manager and the session’s project and service variables.
+
+Keep your [environment loader](docs/configuration.md#environment-runners) and scripts. In the web
+example, `varlock run -- vite` receives `VITE_API_URL` as if you exported it in the shell. Varlock
+and dotenv normally keep that URL and load other values as usual. Leave defaults that developers can
+override in their existing source.
 
 ## Profiles
 
@@ -158,7 +166,7 @@ services. It exits with code `1` if a required check fails.
 ## Agent Skills
 
 The guides ship with the installed CLI and work offline. Add this block to `AGENTS.md` or
-`CLAUDE.md`.
+`CLAUDE.md`. For a project install, prefix each command with your runner, such as `pnpm exec`.
 
 ```md
 ## Local Development
@@ -167,7 +175,8 @@ Run `localtree status` to find the session and URLs. Reuse a matching session. I
 `localtree start` in a separate terminal. Use `localtree stop` only for sessions you started.
 
 Run `localtree skills` to list guides for the installed version. Start with
-`localtree skills get core` for commands and troubleshooting.
+`localtree skills get core` for commands and `localtree skills get config` for settings and startup
+order.
 ```
 
 ## Documentation
