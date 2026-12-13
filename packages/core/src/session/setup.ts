@@ -134,6 +134,18 @@ export const setup = Effect.fn("Session.setup")(function* (
   if (containers.length) {
     yield* journal.prepare(env, config.hooks.shutdown, snapshot);
   }
+  if (config.hooks.prepare) {
+    const prepare = config.hooks.prepare;
+    const code = yield* io(() =>
+      foreground(prepare, {
+        ...step,
+        env: Packages.localEnvironment({ ...inherited, ...env }, workspace.root, workspace.root),
+      }),
+    );
+    if (code) {
+      return yield* Effect.fail(new Error(`Prepare hook exited ${code}`));
+    }
+  }
   const applications = yield* Effect.forEach(
     services,
     Effect.fn(function* (service) {
@@ -158,6 +170,9 @@ export const setup = Effect.fn("Session.setup")(function* (
             ? [wrapper, ...command.slice(1)]
             : command,
         options: settings,
+        dependsOn: service.dependsOn,
+        ready: service.ready,
+        portlessCa,
         url: urls[key],
         package: { cwd, manager: service.manager, env: overrides },
       };

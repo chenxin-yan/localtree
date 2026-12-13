@@ -201,6 +201,8 @@ async function application(
     hostname,
     command,
     build: service.build,
+    dependsOn: service.dependsOn,
+    ready: service.ready,
     env: service.env ?? {},
     manager: runner,
     script: runtime.script,

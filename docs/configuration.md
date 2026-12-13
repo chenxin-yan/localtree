@@ -50,6 +50,8 @@ A string service definition sets `path`. Use an object to set other options.
 | `primary`   | Use the worktree’s root hostname. Only one service may be primary.        |
 | `subdomain` | Use a custom DNS label in place of the service key.                       |
 | `env`       | Override project variables for this service’s build and runtime.          |
+| `dependsOn` | Wait for the listed host services before launching this command.          |
+| `ready`     | Wait for an HTTP response or a log message before reporting readiness.    |
 | `proxy`     | Set to `false` for a background worker without an HTTP route.             |
 
 One HTTP service automatically gets the root hostname unless you set a subdomain or
@@ -136,8 +138,10 @@ such as `$HOME` stay literal. No `.env` files are changed.
 1. Resolve the profile and HTTP URLs. Run `hooks.bootstrap` at the worktree root.
 2. Start Compose and wait for its services. Resolve container ports. Variables that need those ports
    become available after this step.
-3. Run configured builds in service order with the resolved environment.
-4. Start applications and workers together. Use `localtree status` to check registered URLs.
+3. Run `hooks.prepare` at the root with the resolved project variables, even without Compose.
+4. Run configured builds in service order with the resolved environment.
+5. Start independent apps and workers together. Wait for each dependency before starting its
+   dependents. The session becomes available to `run` and `exec` once all readiness checks pass.
 
 Project variables are available to `localtree exec` and shutdown hooks. Use
 [`localtree run`](sessions.md#package-scripts) for scripts that also need service variables.
@@ -152,6 +156,41 @@ These variables are generated and cannot be overridden.
 Set shared Portless options such as TLS, TLDs, and proxy ports at project level. Leave Portless
 worktree hostname templates unset. Use `hooks.shutdown` for cleanup after applications stop and
 before Compose teardown. Hooks should tolerate retries.
+
+### Preparing a database and waiting for services
+
+Use an existing root script in `hooks.prepare` for work that needs the database before apps start.
+It runs on every start. Choose a script that is safe to repeat. Give the database a Compose health
+check so the script can connect as soon as Compose finishes.
+
+```json
+{
+  "name": "studio",
+  "compose": {},
+  "env": { "PGHOST": "${postgres.host}", "PGPORT": "${postgres.port}", "APP_URL": "${web.url}" },
+  "hooks": { "prepare": "pnpm db:migrate" },
+  "services": {
+    "web": { "path": "apps/web", "ready": { "http": "/sign-in" } },
+    "worker": {
+      "path": "apps/worker",
+      "proxy": false,
+      "dependsOn": ["web"],
+      "ready": { "log": "worker.started", "timeoutMs": 60000 }
+    }
+  }
+}
+```
+
+- `ready.http` takes a path on the service’s own Portless URL. Localtree retries GET until it
+  receives a 2xx response. Choose an endpoint that succeeds without authentication or redirects.
+- `ready.log` matches a literal substring on stdout or stderr. Choose a message the service emits
+  once it can accept work.
+- Specify one check per service. The default timeout is 30 seconds from launch. Without a check, a
+  service counts as ready when its process starts. Checks run during startup only.
+- `dependsOn` lists service keys in the active profile. Dependencies only order host launches. A URL
+  reference alone does not create a dependency. `doctor` rejects cycles and missing services.
+- A failed prepare hook, an early exit during readiness checks, or a timeout fails startup and
+  triggers cleanup. Run `localtree start --verbose` to inspect startup output.
 
 ## Environment Runners
 

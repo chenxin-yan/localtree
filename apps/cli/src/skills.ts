@@ -49,9 +49,10 @@ If startup fails or cleanup is pending, run \`localtree skills get recovery\`.`,
 1. Apply the selected profile, start the proxy for managed HTTP apps, and resolve their URLs.
 2. Run \`hooks.bootstrap\` at the worktree root. Variables that reference container bindings are unavailable here.
 3. Start Compose, wait for containers to run or pass configured health checks, and resolve host ports.
-4. Run builds in service order with the resolved variables. Builds repeat on every start. Check the project’s migration and seed policy before automating either.
-5. Launch apps and workers together. Verify readiness separately.
-6. On stop, end host processes, run \`hooks.shutdown\` at the root, then bring down Compose. Hooks should tolerate retries.`,
+4. Run \`hooks.prepare\` at the root with resolved project variables, even without Compose. Use it for repeatable migrations. Verify the project’s seed policy before automating seeds.
+5. Run builds in service order. Launch independent services together.
+6. Wait for \`dependsOn\` service keys before launching dependents. Without \`ready\`, a spawned process counts as ready. Use \`"ready": { "http": "/health" }\` for a GET returning 2xx or \`"ready": { "log": "worker.started" }\` for a substring on stdout or stderr. Set \`timeoutMs\` inside \`ready\` to override 30 seconds. A timeout rolls back startup.
+7. On stop, end host processes, run \`hooks.shutdown\` at the root, then bring down Compose. Hooks should tolerate retries.`,
   },
   {
     name: "services",
@@ -63,8 +64,8 @@ Adapt this example to the project’s scripts and variable names.
 {
   "name": "studio",
   "services": {
-    "web": { "path": "apps/web", "primary": true, "env": { "VITE_API_URL": "\${api.url}" } },
-    "auth": { "path": "apps/web", "run": "pnpm emulate", "subdomain": "login" },
+    "web": { "path": "apps/web", "primary": true, "dependsOn": ["auth"], "env": { "VITE_API_URL": "\${api.url}" } },
+    "auth": { "path": "apps/web", "run": "pnpm emulate", "subdomain": "login", "ready": { "http": "/health" } },
     "api": "apps/api"
   },
   "profiles": {

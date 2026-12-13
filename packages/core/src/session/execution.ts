@@ -1,14 +1,17 @@
 import { stripVTControlCharacters } from "node:util";
 
+import type { ServiceDefinition } from "@localtree/core/config/types";
 import { Portless } from "@localtree/core/portless";
 import type { Journal } from "@localtree/core/session/lifecycle";
+import { readiness } from "@localtree/core/session/readiness";
 import { run } from "@localtree/support/process/run";
 import type { ExecutionOptions, Executor, ProcessResult } from "@localtree/support/process/run";
 import type { Output, UI } from "@localtree/support/ui";
 
-interface Application {
+interface Application extends Pick<ServiceDefinition, "ready" | "dependsOn"> {
   key?: string;
   url?: string;
+  portlessCa?: string;
   command: string | Array<string>;
   options: ExecutionOptions;
 }
@@ -117,32 +120,63 @@ export class Execution {
       applications.some((app) => app.key !== undefined),
     );
     const siblings = new AbortController();
-    const stopping = ui.verbose ? undefined : AbortSignal.any([this.signal, siblings.signal]);
-    const tasks = applications.map(({ command, key, url, options }) => {
-      const ready = Promise.withResolvers<void>();
-      const quiet =
-        !ui.verbose &&
-        (url !== undefined || (typeof command === "string" && /^portless(?:\s|$)/u.test(command)));
-      const log = serviceLog(output, stopping, key, quiet ? Portless.preamble(url) : undefined);
-      const task = this.execute(
-        command,
-        {
-          ...options,
-          env: quiet ? { ...options.env, PORTLESS_QUIET: "1" } : options.env,
-          onOutput: log.write,
-          signal: siblings.signal,
-        },
-        false,
-        ready.resolve,
-      );
-      return { ready: ready.promise, task, key, flush: log.flush };
-    });
+    const signal = AbortSignal.any([this.signal, siblings.signal]);
+    const gates = new Map(applications.map(({ key }) => [key, Promise.withResolvers<void>()]));
+    const tasks = applications.map(
+      async ({ command, key, url, options, dependsOn, ready, portlessCa }) => {
+        if (dependsOn?.length) {
+          // The resolved configuration guarantees an acyclic graph of active services.
+          await Promise.all(dependsOn.map((dependency) => gates.get(dependency)?.promise));
+          signal.throwIfAborted();
+        }
+        const quiet =
+          !ui.verbose &&
+          (url !== undefined ||
+            (typeof command === "string" && /^portless(?:\s|$)/u.test(command)));
+        const log = serviceLog(
+          output,
+          ui.verbose ? undefined : signal,
+          key,
+          quiet ? Portless.preamble(url) : undefined,
+        );
+        const check = ready && key ? readiness(ready, key, url, options, portlessCa) : undefined;
+        try {
+          const result = await this.execute(
+            command,
+            {
+              ...options,
+              env: quiet ? { ...options.env, PORTLESS_QUIET: "1" } : options.env,
+              onOutput(chunk, channel) {
+                check?.write(chunk, channel);
+                log.write(chunk, channel);
+              },
+              signal: siblings.signal,
+            },
+            false,
+            () => gates.get(key)?.resolve(check?.wait(signal)),
+          );
+          return { result, key };
+        } finally {
+          log.flush();
+        }
+      },
+    );
+    const started = Promise.withResolvers<void>();
     const exited = (async () => {
       let code = 1;
       try {
-        const first = await Promise.race(
-          tasks.map(async ({ task, key }) => ({ result: await task, key })),
+        const firstExit = Promise.race(tasks);
+        const ready = Promise.all(Array.from(gates.values(), (gate) => gate.promise)).then(
+          () => undefined,
         );
+        const early = await Promise.race([ready, firstExit]);
+        if (early && applications.some((app) => app.ready || app.dependsOn?.length)) {
+          throw new Error(
+            `Service "${early.key}" exited with code ${early.result.code} before startup completed`,
+          );
+        }
+        started.resolve();
+        const first = await firstExit;
         code = first.result.code;
         if (first.key && !this.signal.aborted) {
           output.write(`[${first.key}] exited with code ${code}\n`);
@@ -151,15 +185,16 @@ export class Execution {
       } finally {
         const stopped = this.signal.aborted;
         siblings.abort();
-        await Promise.allSettled(tasks.map((task) => task.task));
-        for (const task of tasks) {
-          task.flush();
+        // Unblock dependents of services that never spawned. They check the signal before starting.
+        for (const gate of gates.values()) {
+          gate.resolve();
         }
+        await Promise.allSettled(tasks);
         output.finish(code, stopped);
         this.isBusy = false;
       }
     })();
-    await Promise.race([Promise.all(tasks.map((task) => task.ready)), exited]);
+    await Promise.race([started.promise, exited]);
     return { exited };
   }
 

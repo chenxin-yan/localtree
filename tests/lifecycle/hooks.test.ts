@@ -112,9 +112,12 @@ describe("lifecycle", () => {
     await expect(fixture.store.read()).resolves.toBeUndefined();
   });
 
-  it("rolls back failed bootstrap without launching the application", async () => {
+  it.each([
+    { hook: "bootstrap", label: "Bootstrap" },
+    { hook: "prepare", label: "Prepare" },
+  ])("rolls back failed $hook without launching the application", async ({ hook, label }) => {
     const f = await createFixture({
-      hooks: { bootstrap: "exit 8", shutdown: "node hook.cjs shutdown" },
+      hooks: { [hook]: "exit 8", shutdown: "node hook.cjs shutdown" },
     });
 
     await writeFile(
@@ -123,7 +126,7 @@ describe("lifecycle", () => {
     );
     const result = await runToExit(f);
     expect(result.code).toBe(1);
-    expect(result.output).toContain("Bootstrap hook exited 8");
+    expect(result.output).toContain(`${label} hook exited 8`);
     expect(await readdir(f.root)).not.toContain("launched");
     await expect(f.store.read()).resolves.toBeUndefined();
     await expect(readFile(path.join(f.root, "hooks.jsonl"), "utf8")).resolves.toContain("shutdown");

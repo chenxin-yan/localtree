@@ -94,6 +94,13 @@ other’s URL. Use your project’s environment variable names.
 
 Portless assigns ports automatically for frameworks like Vite. Custom servers must listen on `PORT`.
 
+### Wait for Services
+
+For apps that need a database, run an existing migration script with `hooks.prepare` after Compose
+starts and before builds. Set `"ready": { "http": "/health" }` on the API and `"dependsOn": ["api"]`
+on the web app to wait for the API before starting the web server. Workers can signal readiness with
+a [log message](docs/configuration.md#preparing-a-database-and-waiting-for-services).
+
 ## Package Scripts
 
 While the session runs, open another terminal in the same worktree.

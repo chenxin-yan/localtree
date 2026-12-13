@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { writeExecutable } from "@tests/helpers";
+import { writeConfig, writeExecutable } from "@tests/helpers";
 import { Hooks, createFixture, launch, waitUntil } from "@tests/lifecycle/fixture";
 
 async function composeFixture() {
@@ -22,7 +22,8 @@ fs.appendFileSync("calls.jsonl", JSON.stringify(args) + "\\n");
 if (args[0] === "--version") console.log("0.18.1");
 else if (args[0] === "info" || args[1] === "version") console.log("1.0.0");
 else if (args.includes("ps")) console.log("[]");
-else if (args.includes("config")) console.log(JSON.stringify({services:{web:{image:"test"}}}));
+else if (args.includes("config")) console.log(JSON.stringify({services:{web:{image:"test", expose:["8080"]}}}));
+else if (args.includes("port") && fs.existsSync("containers-running")) console.log("127.0.0.1:5678");
 else if (args.includes("up")) {
   fs.writeFileSync("containers-running", "yes");
   console.error("Creating network demo_default");
@@ -114,6 +115,23 @@ describe("lifecycle", () => {
     expect(calls).toContain('"--profile","web","up","-d","--wait"');
     expect(calls).toContain(JSON.stringify(state.compose.snapshot));
   }, 25_000);
+
+  it("prepares the root with resolved bindings before building services", async () => {
+    const f = await composeFixture();
+    await writeConfig(f.root, {
+      name: "project",
+      compose: { files: ["compose dev.yml"] },
+      env: { WEB_PORT: "${web.port}" },
+      hooks: { ...Hooks, prepare: "node hook.cjs prepare" },
+      services: { jobs: { proxy: false, build: "node hook.cjs build", run: "exit 0" } },
+    });
+    const result = await launch(f.root, f.env, ["start"]).done;
+    expect(result.code, result.output).toBe(0);
+    const hooks = await readFile(path.join(f.root, "hooks.jsonl"), "utf8");
+    expect(hooks).toMatch(
+      /"bootstrap".*\n.*"prepare".*"port":"5678".*\n.*"build".*\n.*"shutdown"/u,
+    );
+  }, 15_000);
 
   it("rolls back containers created by a failed Compose up", async () => {
     const f = await composeFixture();
