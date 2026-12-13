@@ -7,6 +7,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { invoke, terminal } from "@tests/cli/fixture";
 import { createGitRepo, createTempDir, writeConfig } from "@tests/helpers";
 
+import Metadata from "../../package.json" with { type: "json" };
+
 describe("cli", () => {
   it("runs the selected profile with its environment and preserves partial output", async () => {
     const root = await createGitRepo();
@@ -27,15 +29,7 @@ describe("cli", () => {
   });
 
   it("lists and reads guides from the installed CLI without creating project or state files", async () => {
-    const root = await createTempDir();
-    const state = await createTempDir();
-    const list = await invoke(["skills"], root, state);
-    expect(list.exitCode, list.stderr).toBe(0);
-    expect(list.stdout).toContain("localtree skills get core");
-    const explicit = await invoke(["skills", "list"], root, state);
-    expect(explicit.stdout).toBe(list.stdout);
-
-    const version = await invoke(["--version"], root, state);
+    const [root, state] = await Promise.all([createTempDir(), createTempDir()]);
     const guides = [
       ["core", "localtree status"],
       ["setup", "package.json"],
@@ -43,13 +37,20 @@ describe("cli", () => {
       ["compose", "localtree exec docker compose ps"],
       ["recovery", "localtree stop"],
     ] as const;
-    const result = await invoke(["skills", "get", ...guides.map(([name]) => name)], root, state);
+    const [list, explicit, result] = await Promise.all([
+      invoke(["skills"], root, state),
+      invoke(["skills", "list"], root, state),
+      invoke(["skills", "get", ...guides.map(([name]) => name)], root, state),
+    ]);
+    expect(list.exitCode, list.stderr).toBe(0);
+    expect(list.stdout).toContain("localtree skills get core");
+    expect(explicit.stdout).toBe(list.stdout);
     expect(result.exitCode, result.stderr).toBe(0);
     const sections = result.stdout.split(/(?=^# localtree v)/mu);
     expect(sections).toHaveLength(guides.length);
     for (const [index, [name, expected]] of guides.entries()) {
       expect(list.stdout).toContain(name);
-      expect(sections[index]).toContain(`# ${version.stdout} — ${name}`);
+      expect(sections[index]).toContain(`# ${Metadata.name} v${Metadata.version} — ${name}`);
       expect(sections[index]).toContain(expected);
     }
     await expect(readdir(root)).resolves.toStrictEqual([]);
@@ -59,11 +60,14 @@ describe("cli", () => {
   it("fits the guide list in a narrow terminal and leaves guide Markdown unframed", async () => {
     const columns = 42;
     const root = await createTempDir();
-    const list = stripVTControlCharacters((await terminal(["skills"], root, columns)).stdout);
+    const [listed, guide] = await Promise.all([
+      terminal(["skills"], root, columns),
+      terminal(["skills", "get", "core"], root, columns),
+    ]);
+    const list = stripVTControlCharacters(listed.stdout);
     expect(list).toMatch(/Localtree\s+Skills/u);
     expect(list).toContain("localtree skills get core");
     expect(Math.max(...list.split("\n").map((line) => line.length))).toBeLessThanOrEqual(columns);
-    const guide = await terminal(["skills", "get", "core"], root, columns);
     expect(guide.stdout).toMatch(/^# localtree v/u);
   });
 
@@ -79,13 +83,13 @@ describe("cli", () => {
       'console.log(process.env.WORKSPACE_NAME + ".localhost")',
     );
     const args = ["start", "preview"];
-    const view = stripVTControlCharacters((await terminal(args, root)).stderr);
+    const [framed, plain] = await Promise.all([terminal(args, root), invoke(args, root)]);
+    const view = stripVTControlCharacters(framed.stderr);
     expect(view).toMatch(/Localtree\s+Start/u);
     expect(view).toContain("Studio  ·  Preview");
     expect(view).toMatch(/Web-API\s+Worker/u);
     expect(view).toContain("Application Logs");
     expect(view).toContain("[web-api] studio.localhost");
-    const plain = await invoke(args, root);
     expect(plain.stderr).toContain("studio  ·  preview");
     expect(plain.stderr).toMatch(/web-api\s+Worker/u);
     expect(plain.stdout).toContain("[web-api] studio.localhost");
@@ -108,13 +112,12 @@ describe("cli", () => {
 
   it("keeps redirected status readable and stop progress off stdout", async () => {
     const root = await createGitRepo();
-    const status = await invoke(["status"], root);
+    const [status, stopped] = await Promise.all([invoke(["status"], root), invoke(["stop"], root)]);
     expect(status.exitCode).toBe(0);
     expect(status.stdout).toContain("No active session");
     expect(status.stdout).toContain("localtree start");
     expect(status.stdout).not.toMatch(/[┌│└◆◇●]/u);
     expect(status.stderr).toBe("");
-    const stopped = await invoke(["stop"], root);
     expect(stopped.exitCode).toBe(0);
     expect(stopped.stdout).toBe("");
     expect(stopped.stderr).toBe("No active session.");

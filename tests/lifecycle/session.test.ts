@@ -84,13 +84,15 @@ describe("lifecycle", () => {
     const duplicate = await launch(f.root, f.env, ["start"]).done;
     expect(duplicate.code).toBe(1);
     expect(duplicate.output).toContain("already running");
-    const info = await launch(f.root, f.env, ["status"]).done;
+    const [info, checked] = await Promise.all([
+      launch(f.root, f.env, ["status"]).done,
+      launch(f.root, f.env, ["doctor"]).done,
+    ]);
     expect(info.output).toContain("running");
     expect(info.output).toContain("Status");
     expect(info.code).toBe(0);
     expect(info.output).toContain("Application URLs unavailable");
     expect(info.output).not.toContain("portless list");
-    const checked = await launch(f.root, f.env, ["doctor"]).done;
     expect(checked.code, checked.output).toBe(0);
     expect(checked.output).toContain("running");
     expect(checked.output).not.toContain("Docker");

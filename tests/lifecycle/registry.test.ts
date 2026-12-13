@@ -145,16 +145,12 @@ describe("lifecycle", () => {
       await (configuration === "missing"
         ? rm(path.join(f.root, "package.json"))
         : writeConfig(f.root, { name: "changed", run: { invalid: true } }));
-      const info = await inspectStatus(f.root, f.env);
+      const [info, executed] = await Promise.all([
+        inspectStatus(f.root, f.env),
+        launch(f.root, f.env, ["exec", "node", "-p", "process.env.WORKSPACE_NAME"]).done,
+      ]);
       expect(info.code, info.output).toBe(0);
       expect(info.fields).toMatchObject({ Workspace: "project", Status: "running" });
-
-      const executed = await launch(f.root, f.env, [
-        "exec",
-        "node",
-        "-p",
-        "process.env.WORKSPACE_NAME",
-      ]).done;
 
       expect({
         code: executed.code,

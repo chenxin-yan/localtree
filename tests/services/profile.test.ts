@@ -71,10 +71,12 @@ describe("service sessions", () => {
         .toBe('["preview","https://api.studio.test:8443/v1",null]');
       await expect(inspect("web/route")).resolves.toBe("studio");
       await expect(inspect("api/route")).resolves.toBe("api.studio");
-      expect((await run("status")).stdout).toMatch(/Profile\s+preview/u);
-      expect((await run("exec", "node", "-p", "process.env.FRONTEND")).stdout).toBe(
-        "https://studio.test:8443",
-      );
+      const [status, executed] = await Promise.all([
+        run("status"),
+        run("exec", "node", "-p", "process.env.FRONTEND"),
+      ]);
+      expect(status.stdout).toMatch(/Profile\s+preview/u);
+      expect(executed.stdout).toBe("https://studio.test:8443");
       const session = await store.running();
       await expect(packageScript(session, ["migrate"], [])).rejects.toThrow("web, backend, jobs");
       await expect(packageScript(session, ["api", "migrate"], [])).rejects.toThrow(

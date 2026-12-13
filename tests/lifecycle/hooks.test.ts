@@ -2,13 +2,37 @@ import assert from "node:assert/strict";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import { Schema } from "effect";
-import { describe, expect, it } from "vite-plus/test";
+import { Effect, Schema } from "effect";
+import { describe, expect, it, vi } from "vite-plus/test";
 
+import { start } from "@localtree/core/actions";
+import { Silent, Terminal } from "@localtree/support/ui";
 import { Hooks, createFixture, launch, sleepCommand, waitUntil } from "@tests/lifecycle/fixture";
 
 // Console signals cannot be sent to another process on Windows; `child.kill` terminates it outright.
 const hasSignals = process.platform !== "win32";
+
+// Finite commands run the real action and child processes without a second CLI host.
+async function runToExit({ root, env }: Awaited<ReturnType<typeof createFixture>>) {
+  for (const [key, value] of Object.entries(env)) {
+    if (process.env[key] !== value) {
+      vi.stubEnv(key, value);
+    }
+  }
+  const messages: Array<string> = [];
+  const record = (message: string) => messages.push(message);
+  const code = await Effect.runPromise(
+    start(root).pipe(
+      Effect.scoped,
+      Effect.provideService(Terminal, {
+        ...Silent,
+        error: record,
+        output: (...args) => ({ ...Silent.output(...args), write: record }),
+      }),
+    ),
+  );
+  return { code, output: messages.join("") };
+}
 
 describe("lifecycle", () => {
   it("stops the owner, removes state, and preserves hook environment", async () => {
@@ -69,7 +93,7 @@ describe("lifecycle", () => {
 
   it("returns the run exit code and executes cleanup on natural exit", async () => {
     const f = await createFixture({ hooks: { shutdown: Hooks.shutdown }, run: "exit 9" });
-    const started = await launch(f.root, f.env, ["start"]).done;
+    const started = await runToExit(f);
     expect(started.code).toBe(9);
     await expect(f.store.read()).resolves.toBeUndefined();
     await expect(readFile(path.join(f.root, "hooks.jsonl"), "utf8")).resolves.toContain("shutdown");
@@ -82,7 +106,7 @@ describe("lifecycle", () => {
     });
     await writeFile(path.join(fixture.root, "worker.cjs"), 'console.log("worker-output")');
 
-    const result = await launch(fixture.root, fixture.env, ["start"]).done;
+    const result = await runToExit(fixture);
     expect(result.code, result.output).toBe(0);
     expect(result.output).toContain("worker-output");
     await expect(fixture.store.read()).resolves.toBeUndefined();
@@ -97,7 +121,7 @@ describe("lifecycle", () => {
       path.join(f.root, "run.cjs"),
       'require("node:fs").writeFileSync("launched", "")',
     );
-    const result = await launch(f.root, f.env, ["start"]).done;
+    const result = await runToExit(f);
     expect(result.code).toBe(1);
     expect(result.output).toContain("Bootstrap hook exited 8");
     expect(await readdir(f.root)).not.toContain("launched");

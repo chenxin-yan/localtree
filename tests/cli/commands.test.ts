@@ -2,9 +2,11 @@ import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
+import { Effect } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
 import { App } from "@localtree/cli/app";
+import { Init } from "@localtree/core/init";
 import { invoke, terminal } from "@tests/cli/fixture";
 import { createGitRepo, createTempDir, writeConfig } from "@tests/helpers";
 
@@ -32,9 +34,8 @@ describe("cli", () => {
     const dependency = path.join(root, "node_modules", "vendor");
     await mkdir(dependency, { recursive: true });
     await writeFile(path.join(dependency, "package.json"), JSON.stringify({ scripts }));
-    const result = await invoke(["init", "--json"], root);
-    expect(result.exitCode, result.stderr).toBe(0);
-    expect(JSON.parse(result.stdout)).toStrictEqual({
+    const result = await Effect.runPromise(Init.discover(root));
+    expect(result.config).toStrictEqual({
       name: "studio",
       profiles: { preview: { build: "npm run build", run: "npm run preview" } },
     });
@@ -94,25 +95,28 @@ describe("cli", () => {
       name: "project",
       profiles: { preview: { run: command } },
     });
-    const result = await terminal(["doctor", "preview"], root);
+    const [result, invalid] = await Promise.all([
+      terminal(["doctor", "preview"], root),
+      invoke(["doctor", "missing"], root),
+    ]);
     expect(result.exitCode, result.stderr).toBe(0);
     const view = stripVTControlCharacters(result.stdout);
     expect(view).toContain("Node.js");
     expect(view).toContain("Profile Preview");
     expect(await readdir(root)).not.toContain("ran");
-    const invalid = await invoke(["doctor", "missing"], root);
     expect(invalid.exitCode).toBe(1);
     expect(invalid.stderr).toContain("missing");
   });
 
   it("reports a missing worktree or invalid project settings in doctor", async () => {
-    const outside = await invoke(["doctor"], await createTempDir());
+    const [outsideDir, root] = await Promise.all([createTempDir(), createGitRepo()]);
+    await writeConfig(root, { name: "Invalid" });
+    const [outside, invalid] = await Promise.all([
+      invoke(["doctor"], outsideDir),
+      invoke(["doctor"], root),
+    ]);
     expect(outside.exitCode).toBe(1);
     expect(outside.stdout + outside.stderr).toContain("Git working tree");
-
-    const root = await createGitRepo();
-    await writeConfig(root, { name: "Invalid" });
-    const invalid = await invoke(["doctor"], root);
     expect(invalid.exitCode).toBe(1);
     expect(invalid.stderr).toContain("Invalid Localtree configuration");
     expect(invalid.stderr).toContain("failed");
@@ -120,16 +124,17 @@ describe("cli", () => {
   });
 
   it("reports unknown guides without printing partial instructions", async () => {
-    const result = await invoke(["skills", "get", "core", "missing"], await createTempDir());
+    const result = await parse(["skills", "get", "core", "missing"]);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("missing");
     expect(result.stdout).toBe("");
   });
 
   it.each([{ args: [] }, { args: ["--help"] }, { args: ["-h"] }])(
-    "shows available commands outside a Git workspace for $args",
+    "shows available commands for $args",
     async ({ args }) => {
-      const result = await invoke(args, await createTempDir());
+      const result =
+        args[0] === "--help" ? await invoke(args, await createTempDir()) : await parse(args);
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain("localtree <command>");
 
@@ -153,15 +158,13 @@ describe("cli", () => {
     },
   );
 
-  it.each(["--version", "-v"])(
-    "reports the package version without loading a workspace for %s",
-    async (flag) => {
-      const result = await invoke([flag], await createTempDir());
-      expect(result.exitCode).toBe(0);
-      expect(result.stdout).toMatch(/^localtree v\d+\.\d+\.\d+$/u);
-      expect(result.stderr).toBe("");
-    },
-  );
+  it.each(["--version", "-v"])("reports the package version for %s", async (flag) => {
+    const result =
+      flag === "--version" ? await invoke([flag], await createTempDir()) : await parse([flag]);
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toMatch(/^localtree v\d+\.\d+\.\d+$/u);
+    expect(result.stderr).toBe("");
+  });
 
   it.each(["init", "start", "stop", "status", "list", "prune", "run", "doctor", "skills"])(
     "shows %s help without running the command",

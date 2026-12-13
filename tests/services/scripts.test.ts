@@ -53,11 +53,13 @@ describe("service sessions", () => {
       expect(await readFile(path.join(cwd, "result"), "utf8")).toBe(
         '["selected","https://studio.test:8443","private-marker","--help","a b"]',
       );
-      const missing = await run("run", "api", "absent");
+      const [missing, shared] = await Promise.all([
+        run("run", "api", "absent"),
+        run("exec", "node", "-p", "process.env.MODE"),
+      ]);
       expect(missing.exitCode).toBe(1);
       expect(missing.stderr).toContain('No "absent" script');
       expect(await readFile(store.file, "utf8")).not.toContain("private-marker");
-      const shared = await run("exec", "node", "-p", "process.env.MODE");
       expect(shared.stdout).toBe("project");
     } finally {
       await run("stop");
