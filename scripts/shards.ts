@@ -5,28 +5,26 @@ import type { TestSpecification } from "vite-plus/test/node";
 
 // Approximate Windows durations in seconds. Only process-heavy suites need a hint.
 const Seconds = new Map([
-  ["lifecycle/hooks", 17],
-  ["lifecycle/registry", 22],
-  ["lifecycle/compose", 19],
-  ["lifecycle/recovery", 8],
-  ["lifecycle/session", 16],
+  ["lifecycle/hooks", 15],
+  ["lifecycle/registry", 21],
+  ["lifecycle/compose", 17],
+  ["lifecycle/recovery", 6],
+  ["lifecycle/session", 13],
   ["services/profile", 8],
   ["services/start", 12],
-  ["cli/commands", 13],
-  ["cli/output", 10],
-  ["api/recovery", 10],
-  ["api/exec", 15],
-  ["api/run", 16],
+  ["cli/commands", 11],
+  ["cli/output", 7],
+  ["api/recovery", 9],
+  ["api/exec", 12],
+  ["api/run", 14],
   ["api/builder", 9],
   ["lifecycle/ownership", 3],
-  ["lifecycle/shutdown", 5],
+  ["lifecycle/shutdown", 7],
   ["services/scripts", 6],
   ["process", 2],
-  ["workspace", 2],
 ]);
 
-// The separate cold proxy step occupies both Windows workers for about ten seconds.
-const ProxyWeight = 2 * 10;
+const ProxySeconds = 7;
 
 function duration(file: TestSpecification) {
   const name = path
@@ -52,14 +50,17 @@ export class BalancedSequencer extends BaseSequencer {
       (a, b) => duration(b) - duration(a) || a.moduleId.localeCompare(b.moduleId),
     );
     const proxy = process.env.LOCALTREE_TEST_PROXY_SHARD;
-    const loads = Array.from({ length: shard.count }, (_, index) =>
-      proxy === `${index + 1}/${shard.count}` ? ProxyWeight : 0,
+    const offsets = Array.from({ length: shard.count }, (_, index) =>
+      proxy === `${index + 1}/${shard.count}` ? ProxySeconds : 0,
     );
+    // Model the two workers per shard separately. A long suite can leave one worker idle
+    // even when the total duration per shard is balanced.
+    const loads: Array<number> = [...offsets, ...offsets];
     return ordered.filter((file) => {
       const lightest = Math.min(...loads);
       const index = loads.indexOf(lightest);
       loads[index] = lightest + duration(file);
-      return index === shard.index - 1;
+      return index % shard.count === shard.index - 1;
     });
   }
 }
