@@ -74,10 +74,9 @@ the version and changelog before merging. Once checks pass again, the workflow p
 to npm and creates a `localtree@<version>` GitHub release. The three private workspaces stay at
 `0.0.0`.
 
-The workflow runs `pnpm run version-packages` to validate changesets and generate the changelog. The
-release app opens the version PR and looks up merged PR authors, direct commit authors, and
-recognized co-authors. Local runs without `GITHUB_TOKEN` omit links and credits. After the merge,
-the workflow uses its built-in GitHub token to tag the release and publish the same notes.
+The workflow runs `pnpm run version-packages` to validate changesets and generate the changelog.
+GitHub Releases use the same notes. The release app looks up merged PR authors, direct commit
+authors, and recognized co-authors. Local runs without `GITHUB_TOKEN` omit links and credits.
 
 To retry a release with fresh checks, run the Release workflow manually on `main`.
 
@@ -85,8 +84,7 @@ To retry a release with fresh checks, run the Release workflow manually on `main
 
 1. Give the release GitHub App write access to contents and pull requests for
    `gerardsoftware/localtree`.
-2. Set `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY` as Actions secrets for version PRs.
-   Private repositories on GitHub Free require repository secrets.
+2. Make `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY` available as Actions secrets.
 3. If `localtree` is unpublished, publish the initial version from an authenticated npm account with
    `pnpm publish --access public`.
 4. Before merging the first version PR, configure
