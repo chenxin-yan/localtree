@@ -91,7 +91,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/4, 2/4, 3/4, &proxy 4/4]
+        shard: [1/5, 2/5, 3/5, 4/5, &proxy 5/5]
     env:
       # All shards account for the extra step when partitioning the suite.
       LOCALTREE_TEST_PROXY_SHARD: *proxy
