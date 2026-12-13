@@ -1,9 +1,9 @@
-import { mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { execa } from "execa";
-import { onTestFinished } from "vite-plus/test";
+import { inject, onTestFinished } from "vite-plus/test";
 
 // Run the compiled CLI with the same Node loader as an installed package.
 export const Cli = path.resolve(process.env.LOCALTREE_TEST_CLI ?? "apps/cli/src/cli.ts");
@@ -34,9 +34,10 @@ export async function ageLock(lockTarget: string): Promise<void> {
   await utimes(`${lockTarget}.lock`, stale, stale);
 }
 
+/** Each test gets an independent copy, including refs, index and worktree metadata. */
 export async function createGitRepo(): Promise<string> {
   const root = await createTempDir();
-  await execa("git", ["init", "-q", "--template=", root]);
+  await cp(inject("gitTemplate"), path.join(root, ".git"), { recursive: true });
   return root;
 }
 

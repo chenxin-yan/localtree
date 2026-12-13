@@ -1,3 +1,6 @@
+import { availableParallelism } from "node:os";
+import path from "node:path";
+
 import cloudflare from "@cloudflare/oxlint-config/vite-plus";
 import { defineConfig } from "vite-plus";
 
@@ -58,14 +61,22 @@ export default defineConfig({
   },
   test: {
     include: ["tests/**/*.test.ts"],
+    globalSetup: ["tests/global-setup.ts"],
     // Tests own their temporary directories and child processes. Reuse the worker between files.
     isolate: false,
+    // Keep two-core machines busy and cap concurrent process trees on larger hosts.
+    maxWorkers: Math.min(4, availableParallelism()),
     unstubEnvs: true,
     sequence: { sequencer: BalancedSequencer },
     // Windows process ownership and cleanup checks launch PowerShell.
     testTimeout: process.platform === "win32" ? 15_000 : 5000,
-    // Keep child process output stable when vp run forces terminal colors.
-    env: { FORCE_COLOR: "0" },
+    env: {
+      // Keep child process output stable when vp run forces terminal colors.
+      FORCE_COLOR: "0",
+      // Child processes can flush bytecode after Vitest starts tearing down fixtures.
+      NODE_COMPILE_CACHE:
+        process.env.NODE_COMPILE_CACHE ?? path.resolve("node_modules/.cache/localtree"),
+    },
   },
   pack: {
     plugins: [Licenses],
