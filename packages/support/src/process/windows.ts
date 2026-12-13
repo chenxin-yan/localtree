@@ -15,7 +15,12 @@ while ($null -ne ($request = [Console]::ReadLine())) {
       }
       [Console]::WriteLine($rows -join ';')
     } else {
-      [Console]::WriteLine((Get-Process -Id ([int]$request)).StartTime.ToUniversalTime().Ticks)
+      $p = [Diagnostics.Process]::GetProcessById([int]$request)
+      try {
+        [Console]::WriteLine($p.StartTime.ToUniversalTime().Ticks)
+      } finally {
+        $p.Dispose()
+      }
     }
   } catch {
     [Console]::WriteLine('error')

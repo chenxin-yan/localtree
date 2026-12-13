@@ -5,7 +5,7 @@ import { Schema } from "effect";
 import { capture } from "@localtree/support/process/capture";
 import { Group } from "@localtree/support/process/group";
 import { alive } from "@localtree/support/process/signals";
-import { inspectWindows } from "@localtree/support/process/windows";
+import { inspectWindows, selectWindowsTree } from "@localtree/support/process/windows";
 import { errno } from "@localtree/support/utils/error";
 
 export const IdentitySchema = Schema.Struct({
@@ -78,6 +78,10 @@ async function get(pid: number): Promise<Identity> {
     return { pid, startToken: `${boot}:${current.started}` };
   }
 
+  if (!alive(pid)) {
+    return { pid };
+  }
+
   // Windows exposes creation ticks. Other platforms use the start time from ps.
   const startToken = Group.isWindows
     ? await inspectWindows(pid).catch(() => undefined)
@@ -136,45 +140,55 @@ async function members(group: number): Promise<Array<number>> {
   });
 }
 
-async function hasGroupToken(pid: number, token: string): Promise<boolean> {
-  const expected = `LOCALTREE_PROCESS_TOKEN=${token}`;
-
+async function hasAnyGroupToken(pid: number, expected: ReadonlySet<string>): Promise<boolean> {
   if (IsLinux) {
     // Exited or inaccessible members cannot prove ownership.
     const env = await readFile(`/proc/${pid}/environ`, "utf8").catch(() => "");
 
-    return env.split("\0").includes(expected);
+    return env.split("\0").some((entry) => expected.has(entry));
   }
 
   const command = await query("ps", ["-Eww", "-p", String(pid), "-o", "command="]);
 
-  return command?.split(/\s+/u).includes(expected) ?? false;
+  return command?.split(/\s+/u).some((entry) => expected.has(entry)) ?? false;
 }
 
 /** A shell or package manager can sit between the recorded process and the app. */
 async function ownedPids(
-  identity: Identity,
+  identities: ReadonlyArray<Identity>,
   candidates: ReadonlyArray<number>,
 ): Promise<Array<number>> {
-  if (!candidates.length) {
+  if (!candidates.length || !identities.length) {
     return [];
   }
   if (Group.isWindows) {
-    if (!identity.startToken) {
+    const leaders = identities.flatMap((identity) =>
+      identity.startToken
+        ? [{ pid: identity.pid, since: windowsStartTime(identity.startToken) }]
+        : [],
+    );
+    if (!leaders.length) {
       return [];
     }
-    const tree = await Group.tree({
-      pid: identity.pid,
-      since: windowsStartTime(identity.startToken),
-    });
-    return candidates.filter((pid) => tree.includes(pid));
+    const snapshot = await inspectWindows("tree");
+    const owned = new Set<number>();
+    for (const leader of leaders) {
+      for (const pid of selectWindowsTree(leader.pid, leader.since, snapshot)) {
+        owned.add(pid);
+      }
+    }
+    return candidates.filter((pid) => owned.has(pid));
   }
 
-  const token = identity.groupToken;
-  if (!token) {
+  const expected = new Set(
+    identities.flatMap((identity) =>
+      identity.groupToken ? [`LOCALTREE_PROCESS_TOKEN=${identity.groupToken}`] : [],
+    ),
+  );
+  if (!expected.size) {
     return [];
   }
-  const matches = await Promise.all(candidates.map((pid) => hasGroupToken(pid, token)));
+  const matches = await Promise.all(candidates.map((pid) => hasAnyGroupToken(pid, expected)));
   return candidates.filter((_, index) => matches[index]);
 }
 
@@ -214,11 +228,8 @@ async function stop(identity: Identity): Promise<void> {
 
   // Without a live leader to compare, a member must carry the session's group token.
   if (!isComparable) {
-    const token = identity.groupToken;
-
-    const evidence = token ? await Promise.all(found.map((pid) => hasGroupToken(pid, token))) : [];
-
-    if (!evidence.includes(true)) {
+    const owned = await ownedPids([identity], found);
+    if (!owned.length) {
       throw new Error(
         `Cannot verify ownership of process group ${identity.pid}. Keeping recovery state.`,
       );

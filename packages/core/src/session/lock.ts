@@ -7,8 +7,8 @@ import type { Store } from "@localtree/core/session/store";
 import { io } from "@localtree/support/io";
 import { errno } from "@localtree/support/utils/error";
 
-const RetryIntervalMs = 1000;
-const LockRetries = 7;
+// Poll quickly while a competing start publishes its journal, then back off over ~7 seconds.
+const RetryDelaysMs = [50, 100, 150, 250, 500, 1000, 1000, 1000, 1000, 1000, 1000];
 
 export function running(workspace: string, pid?: number): Error {
   const error = new Error(
@@ -38,14 +38,15 @@ export async function acquire(store: Store): Promise<() => Promise<void>> {
         update: 1000,
       });
     } catch (error) {
-      if (attempt === LockRetries) {
+      const delay = RetryDelaysMs[attempt];
+      if (delay === undefined) {
         if (!errno(error, "ELOCKED")) {
           throw error;
         }
         const session = await store.read();
         throw running(session?.workspace ?? store.workspace.root, session?.pid);
       }
-      await setTimeout(RetryIntervalMs);
+      await setTimeout(delay);
     }
   }
 }

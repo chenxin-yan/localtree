@@ -20,14 +20,16 @@ const ShutdownHookTimeoutMs = 30_000;
 const ComposeDownTimeoutMs = 120_000;
 const ComposeCheckTimeoutMs = 15_000;
 
-async function owner() {
-  const identity = await Identity.get(process.pid);
+// Only cache our own observed start token. A recovered journal may have a reused PID.
+let ownerStartToken: string | undefined;
 
-  if (!identity.startToken) {
+async function owner() {
+  ownerStartToken ??= (await Identity.get(process.pid)).startToken;
+  if (!ownerStartToken) {
     throw new Error("Cannot establish the session owner's process identity");
   }
 
-  return { pid: identity.pid, startToken: identity.startToken };
+  return { pid: process.pid, startToken: ownerStartToken };
 }
 
 /** The journal retains failed steps for the next cleanup attempt. */

@@ -17,10 +17,7 @@ const registered = Effect.fn("Session.registered")(function* (session: Session) 
 
   // Portless lists the entire proxy. Even unrelated projects can use the same workspace name.
   const candidates = [...new Set(routes.map(({ pid }) => pid).filter((pid) => pid > 0))];
-  const groups = yield* Effect.forEach(session.processes, (identity) =>
-    io(() => Identity.ownedPids(identity, candidates)),
-  );
-  const pids = new Set(groups.flat());
+  const pids = new Set(yield* io(() => Identity.ownedPids(session.processes, candidates)));
   const selected = routes.filter(
     (route) => pids.has(route.pid) || (session.compose && Compose.owns(session.compose, route)),
   );

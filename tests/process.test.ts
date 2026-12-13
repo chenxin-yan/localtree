@@ -63,6 +63,33 @@ describe("process", () => {
     await expect(Identity.matches({ pid: process.pid })).rejects.toThrow("verify");
   });
 
+  it("matches routes from both managed services and excludes a foreign PID", async () => {
+    const services = Array.from({ length: 2 }, () => {
+      const groupToken = randomUUID();
+      const child = spawn(process.execPath, ["-e", "process.stdin.resume()"], {
+        env: { ...process.env, LOCALTREE_PROCESS_TOKEN: groupToken },
+        windowsHide: true,
+      });
+      return { child, groupToken, exited: once(child, "exit") };
+    });
+    try {
+      const identities = await Promise.all(
+        services.map(async ({ child, groupToken }) => {
+          await once(child, "spawn");
+          assert.ok(child.pid);
+          return { ...(await Identity.get(child.pid)), groupToken };
+        }),
+      );
+      const pids = identities.map(({ pid }) => pid);
+      await expect(Identity.ownedPids(identities, [process.pid, ...pids])).resolves.toEqual(pids);
+    } finally {
+      for (const { child } of services) {
+        child.stdin.end();
+      }
+      await Promise.all(services.map(({ exited }) => exited));
+    }
+  });
+
   it.skipIf(process.platform !== "linux")(
     "recovers a managed process group after its leader has disappeared",
     async () => {
