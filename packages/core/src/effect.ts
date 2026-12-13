@@ -1,6 +1,7 @@
 import type { Effect } from "effect";
 
 import { Localtree } from "@localtree/core/localtree";
+import type { StartOptions } from "@localtree/core/localtree";
 import { scopedSession } from "@localtree/core/session/connect";
 import type { Running } from "@localtree/core/session/launch";
 
@@ -8,9 +9,9 @@ class EffectLocaltree extends Localtree {
   /** Own a session for the lifetime of an Effect, including interruption. */
   withSession<A, E, R>(
     use: (session: Running) => Effect.Effect<A, E, R>,
-    command?: string,
+    options?: string | StartOptions,
   ): Effect.Effect<A, E | Error, R> {
-    return scopedSession(this.snapshot(command), use);
+    return scopedSession(this.snapshot(options), use);
   }
 }
 
@@ -20,6 +21,7 @@ export type {
   Extension,
   Profile,
   ServiceDefinition,
+  StartOptions,
   Running,
   Result,
   ProcessResult,

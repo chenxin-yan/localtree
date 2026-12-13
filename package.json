@@ -70,6 +70,7 @@
     "@localtree/cli": "workspace:*",
     "@localtree/core": "workspace:*",
     "@localtree/support": "workspace:*",
+    "@opentunnel/client": "0.7.0",
     "@types/cross-spawn": "^6.0.6",
     "@types/mdast": "^4.0.4",
     "@types/node": "^26.6.6",

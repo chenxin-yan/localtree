@@ -130,32 +130,67 @@ and `run` on the relevant services.
 
 ## Environment and Startup
 
-Project `env` values override inherited variables. Service `env` values override project values. Use
-`${backend.url}` to reference an HTTP service by its key, even if it has a custom subdomain. Use
-`${postgres.host}` and `${postgres.port}` for [Compose bindings](docker-compose.md). Other strings
-such as `$HOME` stay literal. No `.env` files are changed.
+You choose which application variables Localtree sets. Map the names your apps read to values in
+project or service `env`. For example, the [web service above](#services) gets `VITE_API_URL`
+because its `env` defines it. Declaring the backend alone creates no such variable. Review any
+mappings suggested by `localtree init` before saving them.
 
-1. Resolve the profile and HTTP URLs. Run `hooks.bootstrap` at the worktree root.
-2. Start Compose and wait for its services. Resolve container ports. Variables that need those ports
-   become available after this step.
-3. Run `hooks.prepare` at the root with the resolved project variables, even without Compose.
-4. Run configured builds in service order with the resolved environment.
-5. Start independent apps and workers together. Wait for each dependency before starting its
-   dependents. The session becomes available to `run` and `exec` once all readiness checks pass.
+Use `${backend.url}` to reference an HTTP service by its key, even if it has a custom subdomain. Use
+`${postgres.host}` and `${postgres.port}` for [Compose bindings](docker-compose.md). Other strings
+such as `$HOME` stay literal.
+
+### Environment Variable Precedence
+
+When several sources define the same application variable, the first applicable row wins for builds
+and running apps. This order assumes your [environment loader](#environment-runners) keeps inherited
+values.
+
+| Priority    | Source                                             | Example `LOG_LEVEL`             |
+| ----------- | -------------------------------------------------- | ------------------------------- |
+| 1 (highest) | Service `env`                                      | `debug` for `web`               |
+| 2           | Project `env`                                      | `info` in the `preview` profile |
+| 3           | Shell or system environment inherited by Localtree | `warn`                          |
+| 4           | `.env` file loaded by your script or framework     | `error`                         |
+
+The selected profile overrides base values within each scope. In this example,
+`localtree start preview` gives `web` its base service value of `debug`. Other services inherit
+`info` unless they define their own `LOG_LEVEL`.
+
+Localtree neither loads nor edits your app’s `.env` files. Your loader decides which files to read
+and in what order.
 
 Project variables are available to `localtree exec` and shutdown hooks. Use
 [`localtree run`](sessions.md#package-scripts) for scripts that also need service variables.
-Portless assigns `PORT` to the running server.
 
-These variables are generated and cannot be overridden.
+### Reserved and Runtime Variables
+
+Portless sets its own runtime variables, including `PORT` and `PORTLESS_URL`, when it launches an
+HTTP server. To pass a URL to both a build and a server, define it in `env` using a service
+reference such as `${web.url}`.
+
+Localtree reserves three variables for worktree isolation. You cannot override them.
 
 - `WORKSPACE_NAME` identifies the current worktree.
 - `PORTLESS_PREFIX` gives custom Portless commands the worktree name.
 - `COMPOSE_PROJECT_NAME` is `containers-<name>-<checkout-hash>`.
 
 Set shared Portless options such as TLS, TLDs, and proxy ports at project level. Leave Portless
-worktree hostname templates unset. Use `hooks.shutdown` for cleanup after applications stop and
-before Compose teardown. Hooks should tolerate retries.
+worktree hostname templates unset.
+
+### Startup Order
+
+1. Resolve the profile and HTTP URLs. With [`--expose`](sessions.md#public-sessions), service URL
+   references use public URLs. Run `hooks.bootstrap` at the worktree root.
+2. Start Compose and wait for its services. Resolve container ports. Variables that need those ports
+   become available after this step.
+3. Run `hooks.prepare` at the root with the resolved project variables, even without Compose.
+4. Run configured builds in service order with the resolved environment.
+5. Start independent apps and workers together. Wait for each dependency before starting its
+   dependents. Run readiness checks against local services.
+6. With `--expose`, connect the tunnel. The session is now available to `run` and `exec`.
+
+Use `hooks.shutdown` for cleanup after applications stop and before Compose teardown. Hooks should
+tolerate retries.
 
 ### Preparing a Database and Waiting for Services
 

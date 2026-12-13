@@ -27,6 +27,11 @@ export const Licenses: TsdownPlugin = {
       [...roots].map(async (root) => {
         const file = (await readdir(root)).find((name) => /^licen[cs]e(\.(txt|md))?$/iu.test(name));
         const name = root.slice(root.lastIndexOf("/node_modules/") + "/node_modules/".length);
+        // The 0.7.0 npm archives omit the license from anomalyco/opentunnel v0.7.0.
+        if (!file && (name === "@opentunnel/client" || name === "@opentunnel/protocol")) {
+          const license = new URL("./opentunnel.LICENSE.txt", import.meta.url);
+          return `${name}\n\n${(await readFile(license, "utf8")).trim()}`;
+        }
         if (!file) {
           throw new Error(`Missing license for bundled dependency ${name}.`);
         }

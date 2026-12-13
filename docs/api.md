@@ -32,11 +32,17 @@ without a check may still be starting.
 Use `start(command)` to override the top-level `run` for one session. With `services`, set each
 command on its service and call `start()`.
 
+Pass `{ expose: true }` to [share every managed HTTP app publicly](sessions.md#public-sessions) for
+one session. Anyone with a public URL can reach the corresponding app. Use
+`project.start({ expose: true })`, `project.run({ expose: true }, callback)`, or
+`project.withSession(use, { expose: true })` with Effect.
+
 | Handle member | Behavior                                                                       |
 | ------------- | ------------------------------------------------------------------------------ |
 | `profile`     | Selected profile name or `undefined` for the base configuration.               |
 | `workspace`   | Worktree paths, project name, and workspace name.                              |
 | `env`         | Resolved project variables and generated workspace variables.                  |
+| `publicUrls`  | Public URLs by service key, or `undefined` for a local session.                |
 | `exec(argv)`  | Run a command from the worktree root and capture its output.                   |
 | `exited`      | Promise that resolves to `{ code }` after cleanup or rejects if cleanup fails. |
 | `stop()`      | Request shutdown once and return the same promise as `exited`.                 |
@@ -88,11 +94,11 @@ Check the error’s `name` when a session fails.
 | `CleanupError`        | An `AggregateError` lists failed cleanup steps in `errors`. Run `localtree stop` to retry. |
 
 Localtree exports the types `Config`, `Extension`, `Profile`, `ServiceDefinition`, `Running`,
-`Result`, and `ProcessResult`.
+`Result`, `StartOptions`, and `ProcessResult`.
 
 ## Effect
 
-For `withSession(use, command?)`, install Effect 4.2.1 or later in the 4.x series. Import
+For `withSession(use, options?)`, install Effect 4.2.1 or later in the 4.x series. Import
 `localtree` or `Localtree` from `localtree/effect`. The CLI and Promise API work without installing
 Effect.
 

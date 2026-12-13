@@ -10,6 +10,12 @@ import type { SessionOptions } from "@localtree/core/session/protocol";
 
 type Callback<T> = (session: Running) => T | Promise<T>;
 
+export interface StartOptions {
+  command?: string;
+  /** Share all managed HTTP apps publicly through OpenTunnel for this session. */
+  expose?: boolean;
+}
+
 export class Localtree {
   private readonly cwd: string;
   private config: Extension = {};
@@ -55,7 +61,9 @@ export class Localtree {
     return this;
   }
 
-  protected snapshot(command?: string): SessionOptions {
+  protected snapshot(options: string | StartOptions = {}): SessionOptions {
+    const { command, expose }: StartOptions =
+      typeof options === "string" ? { command: options } : options;
     const config = structuredClone(this.config);
     const profile = this.selectedProfile;
     if (command !== undefined) {
@@ -66,19 +74,22 @@ export class Localtree {
         config.run = command;
       }
     }
-    return { cwd: this.cwd, config, profile };
+    return { cwd: this.cwd, config, profile, expose: expose === true };
   }
 
-  async start(command?: string): Promise<Running> {
-    return await connect(this.snapshot(command));
+  async start(options?: string | StartOptions): Promise<Running> {
+    return await connect(this.snapshot(options));
   }
 
-  run(command?: string): Promise<Result>;
+  run(options?: string | StartOptions): Promise<Result>;
   run<T>(action: Callback<T>): Promise<T>;
-  run<T>(command: string, action: Callback<T>): Promise<T>;
-  async run<T>(command?: string | Callback<T>, action?: Callback<T>): Promise<Result | T> {
-    const workflow = typeof command === "function" ? command : action;
-    const override = typeof command === "string" ? command : undefined;
+  run<T>(options: string | StartOptions, action: Callback<T>): Promise<T>;
+  async run<T>(
+    options?: string | StartOptions | Callback<T>,
+    action?: Callback<T>,
+  ): Promise<Result | T> {
+    const workflow = typeof options === "function" ? options : action;
+    const override = typeof options === "function" ? undefined : options;
     if (!workflow) {
       const session = await this.start(override);
       return await session.exited;

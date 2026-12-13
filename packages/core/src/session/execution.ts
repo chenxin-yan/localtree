@@ -123,6 +123,8 @@ export class Execution {
       applications.some((app) => app.key !== undefined),
     );
     const siblings = new AbortController();
+    // A child can exit before its descendants are reaped and its journal entry is released.
+    const stopping = Promise.withResolvers<void>();
     const signal = AbortSignal.any([this.signal, siblings.signal]);
     const gates = new Map(applications.map(({ key }) => [key, Promise.withResolvers<void>()]));
     const tasks = applications.map(
@@ -149,6 +151,7 @@ export class Execution {
             command,
             {
               ...options,
+              onExit: stopping.resolve,
               env: quiet ? { ...options.env, PORTLESS_QUIET: "1" } : options.env,
               onOutput(chunk, channel) {
                 check?.write(chunk, channel);
@@ -191,6 +194,7 @@ export class Execution {
         }
         return code;
       } finally {
+        stopping.resolve();
         const stopped = this.signal.aborted;
         siblings.abort();
         // Unblock dependents of services that never spawned. They check the signal before starting.
@@ -203,7 +207,7 @@ export class Execution {
       }
     })();
     await Promise.race([started.promise, exited]);
-    return { exited };
+    return { stopping: stopping.promise, exited };
   }
 
   async stop(): Promise<void> {

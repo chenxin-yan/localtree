@@ -13,6 +13,7 @@ export interface RunOptions {
   shouldInherit?: boolean;
   onOutput?: (chunk: string, channel: "stdout" | "stderr") => void;
   onSpawn?: (pid: number, groupToken: string) => Promise<void>;
+  onExit?: () => void;
   onSettled?: (groupToken: string) => Promise<void>;
 }
 
@@ -150,6 +151,7 @@ export async function run(
   });
   // Reap descendants that keep stdout open after the root exits.
   child.once("exit", () => {
+    options.onExit?.();
     if (Group.isWindows) {
       orphanTimer = setTimeout(abort, OrphanGrace);
 

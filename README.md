@@ -61,10 +61,26 @@ Open the URL printed by `start`. Press Ctrl+C to stop.
 To keep working in the same terminal, use `localtree start --detach`. Read recent output with
 `localtree logs` or `localtree logs web`. Run `localtree stop` when you finish.
 
+## Public URLs
+
+Run `localtree start --expose` to share all managed HTTP apps through
+[OpenTunnel](https://github.com/anomalyco/opentunnel). Anyone with a public URL can reach that app.
+Review which apps you want to share before starting.
+
+Local URLs keep working. In your `env` settings, references like `${api.url}` now resolve to public
+URLs. `--expose` adds no environment variables. If your server checks hostnames, allow the public
+hostname in its configuration. See the [Vite example](docs/sessions.md#vite-hostnames).
+
+Run `localtree status` to find both sets of URLs. Press Ctrl+C or run `localtree stop` to close the
+tunnel. See [Public Sessions](docs/sessions.md#public-sessions) for details.
+
 ## Web and API
 
-Keep both `dev` scripts. In `localtree.json`, mark the web app as primary and pass each app the
-other’s URL. Use your project’s environment variable names.
+You choose which environment variables each app receives from Localtree. Use the names your apps
+already read. If a name appears in several places, check
+[environment variable precedence](docs/configuration.md#environment-variable-precedence).
+
+Here, `localtree.json` passes each app the other’s URL and keeps both `dev` scripts.
 
 ```json
 {
@@ -156,6 +172,7 @@ If `postgres` declares one TCP port, Localtree assigns each worktree a separate 
 | `localtree init`                     | Suggest settings. Use `--json` to preview or `--yes` to save. |
 | `localtree doctor [profile]`         | Check dependencies, configuration, and session health.        |
 | `localtree start [profile]`          | Start this worktree’s session.                                |
+| `localtree start [profile] --expose` | Share all managed HTTP apps publicly.                         |
 | `localtree start [profile] --detach` | Return after startup and leave the session running.           |
 | `localtree logs [service]`           | Print recent output from detached host services.              |
 | `localtree stop --volumes`           | Stop and delete this worktree’s managed Compose volume data.  |

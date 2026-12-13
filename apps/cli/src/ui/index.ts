@@ -77,6 +77,8 @@ export function createUI(command: Command, verbose = false): UI {
       const body = rows.join("\n");
       if (!framed) {
         stream.write(`${title}\n${body}\n`);
+      } else if (active) {
+        active.ready([title, ...rows].join("\n"));
       } else if (stream.columns < 48) {
         log.step([title, ...rows].join("\n"), options);
       } else {

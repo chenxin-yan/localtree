@@ -74,11 +74,11 @@ async function receive(message: Request): Promise<void> {
         signal,
         (active) => {
           session = active;
-          const { env, profile, workspace } = active;
-          send({ session: { env, profile, workspace }, type: "ready" });
+          const { env, profile, publicUrls, workspace } = active;
+          send({ session: { env, profile, publicUrls, workspace }, type: "ready" });
         },
         message.profile,
-        message.detached,
+        message,
       );
       return watcher.getExitCode() || code;
     });

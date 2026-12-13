@@ -58,6 +58,10 @@ export class Journal {
     return this.state.id;
   }
 
+  get processes() {
+    return this.state.processes;
+  }
+
   static async create(workspace: Workspace, store: Store, profile?: string): Promise<Journal> {
     const { pid, startToken } = await owner();
 
@@ -83,11 +87,12 @@ export class Journal {
   /** Applies one state transition. Writes are serialized so none is lost. */
   private commit(update: (state: Session) => Session) {
     return this.writes.withPermits(1)(
+      // Cancelling startup must not release the permit while a write can still land after cleanup.
       io(async () => {
         const next = decodeSession(update(this.state));
         await this.store.write(next);
         this.state = next;
-      }),
+      }).pipe(Effect.uninterruptible),
     );
   }
 
@@ -121,7 +126,7 @@ export class Journal {
 
   activate(
     signal: AbortSignal,
-    details: Pick<Session, "services" | "infrastructure" | "packages">,
+    details: Pick<Session, "services" | "publicUrls" | "infrastructure" | "packages">,
   ) {
     return this.commit((state) => {
       signal.throwIfAborted();
