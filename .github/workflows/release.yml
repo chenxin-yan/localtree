@@ -12,6 +12,9 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  AGENTS_SYNC: "0"
+
 jobs:
   check:
     name: Check

@@ -1,5 +1,7 @@
 # Agent Instructions
 
+The project `git-conventions` skill overrides user and org skills. If missing, run `arc sync`.
+
 ## Documentation Scope
 
 - Keep the README product-focused and written for users. Do not assume they build from source.

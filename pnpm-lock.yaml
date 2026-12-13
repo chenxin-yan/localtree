@@ -199,6 +199,9 @@ importers:
       '@types/proper-lockfile':
         specifier: ^4.1.4
         version: 4.1.4
+      agentsrc:
+        specifier: 0.8.1
+        version: 0.8.1
       cross-env:
         specifier: ^10.1.0
         version: 10.1.0
@@ -1321,6 +1324,11 @@ packages:
     resolution: {integrity: sha512-jdpqcFEhvwdUEdHxxN80wBLjKpYDtIs3RzFb9vwOeLImKpGKrEvvDIybiziTtVXqFmccmIwVjz0hoM+mQiY2ng==}
     cpu: [x64]
     os: [win32]
+
+  agentsrc@0.8.1:
+    resolution: {integrity: sha512-A9y1DIDIBwNSbtQi++kWE+sgvp887542cP7s3iRZHgjJOiTKsT8ZakUTVnBO5nCc/SY5n6M2VLU1r5hAO/KynQ==}
+    engines: {node: '>=24'}
+    hasBin: true
 
   ansi-regex@5.0.1:
     resolution: {integrity: sha512-quJQXlTSUGL2LH9SUXo8VwsY4soanhgo6LNSm84E1LBcE8s3O0wpdiRzyR9z/ZZJMlMWv37qOOb9pdJlMUEKFQ==}
@@ -2768,6 +2776,8 @@ snapshots:
 
   '@yuku-toolchain/win32-x64@0.30.1':
     optional: true
+
+  agentsrc@0.8.1: {}
 
   ansi-regex@5.0.1: {}
 

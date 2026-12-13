@@ -58,7 +58,7 @@
     "version-packages": "tsx scripts/changesets/index.ts version && pnpm install --lockfile-only --ignore-scripts --no-frozen-lockfile && vp fmt package.json",
     "release": "changeset publish",
     "check": "vp check",
-    "prepare": "vp config --no-agent",
+    "prepare": "vp config --no-agent && (arc sync --yes || echo Could not sync skills. Retry with pnpm exec arc sync.)",
     "lint:fix": "vp lint --fix",
     "format:check": "vp fmt --check"
   },
@@ -74,6 +74,7 @@
     "@types/mdast": "^4.0.4",
     "@types/node": "^26.6.6",
     "@types/proper-lockfile": "^4.1.4",
+    "agentsrc": "0.8.1",
     "cross-env": "^10.1.0",
     "effect": "^4.2.1",
     "execa": "^10.2.1",
