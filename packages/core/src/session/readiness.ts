@@ -76,12 +76,22 @@ export function readiness(
       if (!pending) {
         return;
       }
-      const text = tails[channel] + stripVTControlCharacters(chunk);
+      // A pipe can split a color sequence even between ESC and the opening bracket.
+      // Preserve only a bounded, unfinished sequence for this stream's next chunk.
+      const raw = tails[channel] + chunk;
+      const escape = raw.lastIndexOf("\u001B");
+      const partial =
+        escape >= 0 &&
+        raw.length - escape <= 128 &&
+        /^(?:\[[0-?]*[ -/]*)?$/u.test(raw.slice(escape + 1))
+          ? raw.slice(escape)
+          : "";
+      const text = stripVTControlCharacters(raw.slice(0, raw.length - partial.length));
       if (text.includes(pending)) {
         pending = undefined;
         matched.resolve();
       } else {
-        tails[channel] = text.slice(-pending.length);
+        tails[channel] = text.slice(-pending.length) + partial;
       }
     },
     async wait(stopping: AbortSignal) {

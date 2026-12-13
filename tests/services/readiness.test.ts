@@ -69,9 +69,9 @@ describe("service readiness", () => {
       path.join(f.root, "jobs.cjs"),
       `
       const fs = require("node:fs");
-      process.stderr.write("worker.");
+      process.stderr.write("worker.\\x1b[");
       fs.writeFileSync("started", "");
-      setInterval(() => { if (fs.existsSync("finish")) process.stderr.write("started") }, 50);
+      setInterval(() => { if (fs.existsSync("finish")) process.stderr.write("32mstarted\\x1b[0m") }, 50);
     `,
     );
     const owner = launch(f.root, f.env, ["start"]);
