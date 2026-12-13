@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
 
 import { Capture } from "@localtree/core/capture";
 import { Compose, ComposeBindingError } from "@localtree/core/compose";
@@ -68,21 +68,28 @@ export const doctor = Effect.fn("Actions.doctor")(function* (cwd: string, profil
   }
 
   // Report independent problems together, skipping only checks that need a failed prerequisite.
+  function report<A>(
+    result: Result.Result<A, Error> | undefined,
+    describe: (value: A) => void,
+    onError = fail,
+  ) {
+    if (!result) {
+      return;
+    }
+    if (Result.isFailure(result)) {
+      onError(result.failure.message);
+      return;
+    }
+    describe(result.success);
+    return result.success;
+  }
+
   function check<A, R>(
     task: Effect.Effect<A, Error, R>,
     describe: (value: A) => void,
     onError = fail,
   ) {
-    return Effect.match(task, {
-      onFailure(error) {
-        onError(error.message);
-        return undefined;
-      },
-      onSuccess(value) {
-        describe(value);
-        return value;
-      },
-    });
+    return Effect.map(Effect.result(task), (result) => report(result, describe, onError));
   }
 
   function dependency(name: string) {
@@ -148,60 +155,72 @@ export const doctor = Effect.fn("Actions.doctor")(function* (cwd: string, profil
     ((config?.run !== undefined && !/^portless(?:\s|$)/u.test(config.run.trim())) ||
       (config?.services !== undefined &&
         Object.values(config.services).every((service) => service.proxy === false)));
-  yield* check(
-    Portless.check(options).pipe(
-      Effect.catchTag("CaptureError", () =>
-        Effect.fail(
-          new Error("Install Portless with `npm install --global portless` and check your PATH."),
+  // Run independent probes together and report their results in a stable order.
+  const composeState = config?.compose && workspace && Compose.prepare(config.compose, workspace);
+  const results = yield* Effect.all(
+    {
+      portless: Effect.result(
+        Portless.check(options).pipe(
+          Effect.catchTag("CaptureError", () =>
+            Effect.fail(
+              new Error(
+                "Install Portless with `npm install --global portless` and check your PATH.",
+              ),
+            ),
+          ),
         ),
       ),
-    ),
+      docker: composeState
+        ? Effect.result(
+            probe(
+              ["docker", "info", "--format", "{{.ServerVersion}}"],
+              options,
+              "Check that Docker is running and `docker info` succeeds.",
+            ),
+          )
+        : Effect.succeed(undefined),
+      compose: composeState
+        ? Effect.result(
+            probe(
+              ["docker", "compose", "version", "--short"],
+              options,
+              "Install Docker Compose and verify `docker compose version`.",
+            ),
+          )
+        : Effect.succeed(undefined),
+      session: checkout ? Effect.result(session(new Store(checkout))) : Effect.succeed(undefined),
+    },
+    { concurrency: "unbounded" },
+  );
+
+  report(
+    results.portless,
     dependency("Portless"),
     custom
       ? () => ui.warn("Portless unavailable or disabled (optional for this run command).")
       : fail,
   );
-
-  if (config?.compose && workspace) {
+  report(results.docker, dependency("Docker Engine"));
+  const compose = report(results.compose, dependency("Docker Compose"));
+  if (compose && composeState) {
     yield* check(
-      probe(
-        ["docker", "info", "--format", "{{.ServerVersion}}"],
-        options,
-        "Check that Docker is running and `docker info` succeeds.",
-      ),
-      dependency("Docker Engine"),
-    );
-    const compose = yield* check(
-      probe(
-        ["docker", "compose", "version", "--short"],
-        options,
-        "Install Docker Compose and verify `docker compose version`.",
-      ),
-      dependency("Docker Compose"),
-    );
-    if (compose) {
-      const state = Compose.prepare(config.compose, workspace);
-      yield* check(
-        Compose.model(
-          state,
-          { ...options, signal: AbortSignal.timeout(CheckTimeout) },
-          plan?.containers,
-        ).pipe(
-          Effect.mapError((error) =>
-            error instanceof ComposeBindingError
-              ? error
-              : new Error(
-                  "Check your Compose files, profiles and environment with `docker compose config`.",
-                ),
-          ),
+      Compose.model(
+        composeState,
+        { ...options, signal: AbortSignal.timeout(CheckTimeout) },
+        plan?.containers,
+      ).pipe(
+        Effect.mapError((error) =>
+          error instanceof ComposeBindingError
+            ? error
+            : new Error(
+                "Check your Compose files, profiles and environment with `docker compose config`.",
+              ),
         ),
-        () => ui.success(`Compose Configuration for ${state.project}`),
-      );
-    }
+      ),
+      () => ui.success(`Compose Configuration for ${composeState.project}`),
+    );
   }
-  if (checkout) {
-    yield* check(session(new Store(checkout)), ui.info);
-  }
+  report(results.session, ui.info);
   if (Object.keys(versions).length) {
     ui.panel("Dependencies", versions);
   }
