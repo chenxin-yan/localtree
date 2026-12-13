@@ -23,7 +23,7 @@ jobs:
     needs: check
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
       id-token: write
     steps:
       - uses: actions/checkout@v7.0.1
@@ -36,7 +36,9 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Mint release app token
+      # Use the app for version PRs so their pushes trigger checks.
+      - name: Mint release app token for the version PR
+        if: hashFiles('.changeset/*.md', '!.changeset/README.md') != ''
         id: release-app
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -45,10 +47,9 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
       - name: Create version PR or publish npm package and GitHub release
-        if: steps.release-app.outcome == 'success'
         uses: changesets/action@v2.1.2
         with:
-          github-token: ${{ steps.release-app.outputs.token }}
+          github-token: ${{ steps.release-app.outputs.token || github.token }}
           version-script: pnpm run version-packages
           publish-script: pnpm run release
           pr-title: "chore: release localtree"
