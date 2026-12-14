@@ -1,6 +1,6 @@
 {
   "name": "localtree",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Run Git worktrees side by side with isolated URLs, ports, and Docker Compose services.",
   "keywords": [
     "cli",
