@@ -7,6 +7,8 @@
 
 Run Git worktrees side by side with isolated URLs, ports, and Docker Compose services.
 
+![A coding agent starts two worktrees with Localtree and previews the command palette and dark mode at separate local URLs.](https://github.com/user-attachments/assets/a0a3cfb7-c880-4e88-a9ae-f3377f8718b5)
+
 ## Installation
 
 Localtree requires Node.js 24+ and Git 2.31+ on macOS, Linux, or Windows. HTTP routing and Docker
