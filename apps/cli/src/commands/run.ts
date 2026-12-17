@@ -24,6 +24,6 @@ export default defineCommand(
       .args({ name: "args", type: "string", variadic: "afterDoubleDash" })
       .action(async ({ args: { target, args }, signal, exitCode }) => {
         const { actions, run } = await import("@localtree/cli/run");
-        exitCode(await run("run", actions.script(process.cwd(), target, args, signal)));
+        exitCode(await run("run", actions.script(process.cwd(), target, args ?? [], signal)));
       }),
 );

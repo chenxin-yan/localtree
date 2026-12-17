@@ -10,7 +10,7 @@
     "@clack/prompts": "^1.8.1",
     "@localtree/core": "workspace:*",
     "@localtree/support": "workspace:*",
-    "crustjs": "^0.11.0",
+    "crustjs": "^0.12.0",
     "effect": "^4.2.1"
   }
 }

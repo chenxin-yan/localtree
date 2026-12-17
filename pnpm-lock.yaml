@@ -209,8 +209,8 @@ importers:
         specifier: ^10.1.0
         version: 10.1.0
       crustjs:
-        specifier: ^0.11.0
-        version: 0.11.0(typescript@7.0.2)
+        specifier: ^0.12.0
+        version: 0.12.0(typescript@7.0.2)
       effect:
         specifier: ^4.2.1
         version: 4.2.1
@@ -254,8 +254,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/support
       crustjs:
-        specifier: ^0.11.0
-        version: 0.11.0(typescript@7.0.2)
+        specifier: ^0.12.0
+        version: 0.12.0(typescript@7.0.2)
       effect:
         specifier: ^4.2.1
         version: 4.2.1
@@ -417,8 +417,8 @@ packages:
       typescript:
         optional: true
 
-  '@crustjs/progress@0.4.1':
-    resolution: {integrity: sha512-O8sdb7KzkhlyqWpG/bTT3wbSPRXWlDxv4wzPgNo9QmEWgc0RzAaMs6RBZAlnmtw8GjLQtVc1cowhv0sBGPzc+g==}
+  '@crustjs/progress@0.4.2':
+    resolution: {integrity: sha512-0fHyUhKS3i8kSQ4ung/2sd3gv/fZWCucamDPgGGDKZ6OJjqTFHGLUT6RMBtcKqu1x35RJrWRAobk102t0sNhBQ==}
     engines: {bun: '>=1.4.0', node: '>=24'}
     peerDependencies:
       typescript: '>=5.9.0'
@@ -426,8 +426,8 @@ packages:
       typescript:
         optional: true
 
-  '@crustjs/prompts@0.6.0':
-    resolution: {integrity: sha512-HRIlayzPuRicSjkyRnkOWNartkuzzAouczz6IAYsp+Uz4Wm9/8kdqQaVotea6hy+gMVxJ5AJsLR7Y6NB1C8aKA==}
+  '@crustjs/prompts@0.7.0':
+    resolution: {integrity: sha512-rJehE2BacVULLSfJHMRGeU3nUsLvVuseBSO+t7NnOwNFuNKsyw+mucJPGmzlmLAHZpvGQnV9MkInVjsaJiNl4Q==}
     engines: {bun: '>=1.4.0', node: '>=24'}
     peerDependencies:
       typescript: '>=5.9.0'
@@ -435,8 +435,8 @@ packages:
       typescript:
         optional: true
 
-  '@crustjs/store@0.8.0':
-    resolution: {integrity: sha512-GBlhssICc+vm+o82TMnJAPMW0Kg/nt83j/qIzfXt/4IUJb4wTEwzjW/xvvMUkV323ZPSd8SrkcfCqhav3wJ8fw==}
+  '@crustjs/store@0.8.1':
+    resolution: {integrity: sha512-IGc7uo7hsRHpVOhWx2rUUABZSw+yKo0LrL9eFh5JSje3Zr354FJYdi/ANNWH94T4cttPT63rH+XTmBkbrBSUIw==}
     engines: {bun: '>=1.4.0', node: '>=24'}
     peerDependencies:
       typescript: '>=5.9.0'
@@ -453,8 +453,8 @@ packages:
       typescript:
         optional: true
 
-  '@crustjs/utils@0.5.1':
-    resolution: {integrity: sha512-hRgh/f3MZEWIowevdP8atFnXz+SV/rV1QevS0/SW+LcxiqM06jTKyM6G1dQsFO53+g6wyecNOsPKitfEZwDPFw==}
+  '@crustjs/utils@0.6.0':
+    resolution: {integrity: sha512-+fkrm7e2qB0zXhDPg8c6N1g8IHm45Qn1XGKUnkyEH+NjY1JGjnd6INtsudnxEQ5rhx7GO4ZmboxKOQxo6M2cKw==}
     engines: {bun: '>=1.4.0', node: '>=24'}
 
   '@epic-web/invariant@1.0.0':
@@ -1420,8 +1420,8 @@ packages:
     resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
     engines: {node: '>= 8'}
 
-  crustjs@0.11.0:
-    resolution: {integrity: sha512-MfeHE39s0pyYsfKcEmxG8z2IrI0x7EWn6N8lRFDxChOIlcLPJ+8u0bQr4eSSY9DdjVIvQTiXpU8nTKD+n5Cc6A==}
+  crustjs@0.12.0:
+    resolution: {integrity: sha512-WMGeUAF+XDdbjMhSUQcsBYGKCWEfQ4OwbO4MbFFVohrD4zDLtFiYuAkNxUGDoxMpZjtsOh0WEzJhdxe206hgrg==}
     engines: {bun: '>=1.4.0', node: '>=24'}
     peerDependencies:
       typescript: '>=5.9.0'
@@ -2272,25 +2272,25 @@ snapshots:
     optionalDependencies:
       typescript: 7.0.2
 
-  '@crustjs/progress@0.4.1(typescript@7.0.2)':
+  '@crustjs/progress@0.4.2(typescript@7.0.2)':
     dependencies:
       '@crustjs/format': 0.1.0(typescript@7.0.2)
       '@crustjs/style': 0.7.0(typescript@7.0.2)
-      '@crustjs/utils': 0.5.1
+      '@crustjs/utils': 0.6.0
     optionalDependencies:
       typescript: 7.0.2
 
-  '@crustjs/prompts@0.6.0(typescript@7.0.2)':
+  '@crustjs/prompts@0.7.0(typescript@7.0.2)':
     dependencies:
       '@crustjs/format': 0.1.0(typescript@7.0.2)
       '@crustjs/style': 0.7.0(typescript@7.0.2)
-      '@crustjs/utils': 0.5.1
+      '@crustjs/utils': 0.6.0
     optionalDependencies:
       typescript: 7.0.2
 
-  '@crustjs/store@0.8.0(typescript@7.0.2)':
+  '@crustjs/store@0.8.1(typescript@7.0.2)':
     dependencies:
-      '@crustjs/utils': 0.5.1
+      '@crustjs/utils': 0.6.0
     optionalDependencies:
       typescript: 7.0.2
 
@@ -2298,7 +2298,7 @@ snapshots:
     optionalDependencies:
       typescript: 7.0.2
 
-  '@crustjs/utils@0.5.1': {}
+  '@crustjs/utils@0.6.0': {}
 
   '@epic-web/invariant@1.0.0': {}
 
@@ -2875,14 +2875,14 @@ snapshots:
       shebang-command: 2.0.0
       which: 2.0.2
 
-  crustjs@0.11.0(typescript@7.0.2):
+  crustjs@0.12.0(typescript@7.0.2):
     dependencies:
       '@crustjs/format': 0.1.0(typescript@7.0.2)
-      '@crustjs/progress': 0.4.1(typescript@7.0.2)
-      '@crustjs/prompts': 0.6.0(typescript@7.0.2)
-      '@crustjs/store': 0.8.0(typescript@7.0.2)
+      '@crustjs/progress': 0.4.2(typescript@7.0.2)
+      '@crustjs/prompts': 0.7.0(typescript@7.0.2)
+      '@crustjs/store': 0.8.1(typescript@7.0.2)
       '@crustjs/style': 0.7.0(typescript@7.0.2)
-      '@crustjs/utils': 0.5.1
+      '@crustjs/utils': 0.6.0
     optionalDependencies:
       typescript: 7.0.2
 
