@@ -2,6 +2,7 @@ import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
+import { captureExecute } from "crustjs/testing";
 import { Effect } from "effect";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -9,22 +10,6 @@ import { App } from "@localtree/cli/app";
 import { Init } from "@localtree/core/init";
 import { invoke, terminal } from "@tests/cli/fixture";
 import { createGitRepo, createTempDir, writeConfig } from "@tests/helpers";
-
-async function parse(argv: Array<string>) {
-  const stdout: Array<string> = [];
-  const stderr: Array<string> = [];
-  const previous = process.exitCode;
-  try {
-    const exitCode = await App.execute({
-      argv,
-      io: { stdout: (text) => stdout.push(text), stderr: (text) => stderr.push(text) },
-    });
-    return { exitCode, stdout: stdout.join("\n"), stderr: stderr.join("\n") };
-  } finally {
-    // Crust sets the process exit code on parse errors.
-    process.exitCode = previous;
-  }
-}
 
 describe("cli", () => {
   it("ignores installed dependencies even before a project has a gitignore", async () => {
@@ -85,6 +70,10 @@ describe("cli", () => {
     expect(JSON.parse(await readFile(configFile, "utf8"))).toStrictEqual(config);
     await writeFile(configFile, '{"name":"keep"}');
     expect((await invoke(["init", "--yes"], root)).exitCode).toBe(1);
+    const existing = await invoke(["init", "--json"], root);
+    expect(existing.exitCode).toBe(1);
+    expect(existing.stdout).toBe("");
+    expect(existing.stderr).toContain("already has Localtree settings");
     expect(await readFile(configFile, "utf8")).toBe('{"name":"keep"}');
   }, 15_000);
 
@@ -123,8 +112,15 @@ describe("cli", () => {
     expect(invalid.stdout).not.toMatch(/[┌│└◆◇●]/u);
   });
 
+  it("reads guide names after the option separator", async () => {
+    const result = await captureExecute(App, ["skill", "get", "--", "core"]);
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("localtree status");
+    expect(result.stderr).toBe("");
+  });
+
   it("reports unknown guides without printing partial instructions", async () => {
-    const result = await parse(["skills", "get", "core", "missing"]);
+    const result = await captureExecute(App, ["skills", "get", "core", "missing"]);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain("missing");
     expect(result.stdout).toBe("");
@@ -134,7 +130,9 @@ describe("cli", () => {
     "shows available commands for $args",
     async ({ args }) => {
       const result =
-        args[0] === "--help" ? await invoke(args, await createTempDir()) : await parse(args);
+        args[0] === "--help"
+          ? await invoke(args, await createTempDir())
+          : await captureExecute(App, args);
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain("localtree <command>");
 
@@ -160,8 +158,7 @@ describe("cli", () => {
   );
 
   it.each(["--version", "-v"])("reports the package version for %s", async (flag) => {
-    const result =
-      flag === "--version" ? await invoke([flag], await createTempDir()) : await parse([flag]);
+    const result = await invoke([flag], await createTempDir());
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toMatch(/^localtree v\d+\.\d+\.\d+$/u);
     expect(result.stderr).toBe("");
@@ -170,7 +167,7 @@ describe("cli", () => {
   it.each(["init", "start", "stop", "status", "list", "logs", "prune", "run", "doctor", "skills"])(
     "shows %s help without running the command",
     async (command) => {
-      const result = await parse([command, "--help"]);
+      const result = await captureExecute(App, [command, "--help"]);
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain(`localtree ${command}`);
       expect(result.stderr).toBe("");
@@ -178,12 +175,23 @@ describe("cli", () => {
   );
 
   it.each([
+    { command: "init", flags: ["--no-json", "--no-yes"] },
+    { command: "start", flags: ["--no-detach", "--no-expose", "--no-verbose"] },
+    { command: "stop", flags: ["--no-all", "--no-volumes"] },
+  ])("accepts negated $command flags", async ({ command, flags }) => {
+    const result = await captureExecute(App, [command, ...flags, "--help"]);
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(result.stdout).toContain(`localtree ${command}`);
+  });
+
+  it.each([
     { args: ["unknown"], error: "Unknown command" },
     { args: ["--unknown"], error: "Unknown flag" },
     { args: ["start", "--unknown"], error: "Unknown flag" },
+    { args: ["run", "--", "--help"], error: "Missing required argument" },
   ])("rejects $args during parsing", async ({ args, error }) => {
-    const result = await parse(args);
-    expect(result.exitCode).toBe(1);
+    const result = await captureExecute(App, args);
+    expect(result.exitCode).toBe(2);
     expect(result.stderr).toContain(error);
     expect(result.stdout).toBe("");
   });
@@ -193,6 +201,7 @@ describe("cli", () => {
     { args: ["exec", "--"], error: "Usage: localtree exec <command...>" },
     { args: ["exec", "--help"], error: "No active Localtree session" },
     { args: ["exec", "--version"], error: "No active Localtree session" },
+    { args: ["exec", "--unknown"], error: "No active Localtree session" },
   ])("rejects $args with a nonzero exit status", async ({ args, error }) => {
     const root = await createGitRepo();
     await writeConfig(root, { name: "project", run: "node app.cjs" });

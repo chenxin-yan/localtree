@@ -1,4 +1,4 @@
-import { defineCommand } from "@crustjs/core";
+import { defineCommand } from "crustjs";
 
 export default defineCommand(
   "exec",
@@ -13,8 +13,10 @@ export default defineCommand(
     usage: "localtree exec <command...>",
   },
   (command) =>
-    command.action(async ({ rawArgs }) => {
-      const { actions, run } = await import("@localtree/cli/run");
-      await run("exec", actions.exec(process.cwd(), rawArgs));
-    }),
+    command
+      .args({ name: "command", type: "string", variadic: "afterDoubleDash" })
+      .action(async ({ args, signal, exitCode }) => {
+        const { actions, run } = await import("@localtree/cli/run");
+        exitCode(await run("exec", actions.exec(process.cwd(), args.command, signal)));
+      }),
 );

@@ -8,10 +8,9 @@
   },
   "dependencies": {
     "@clack/prompts": "^1.8.1",
-    "@crustjs/core": "^0.5.6",
-    "@crustjs/extensions": "^0.5.6",
     "@localtree/core": "workspace:*",
     "@localtree/support": "workspace:*",
+    "crustjs": "^0.11.0",
     "effect": "^4.2.1"
   }
 }

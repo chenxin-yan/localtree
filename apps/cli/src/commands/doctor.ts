@@ -1,4 +1,4 @@
-import { defineCommand } from "@crustjs/core";
+import { defineCommand } from "crustjs";
 
 export default defineCommand(
   "doctor",
@@ -6,8 +6,8 @@ export default defineCommand(
   (command) =>
     command
       .args({ name: "profile", type: "string", description: "Configuration profile to check" })
-      .action(async ({ args }) => {
+      .action(async ({ args, exitCode }) => {
         const { actions, run } = await import("@localtree/cli/run");
-        await run("doctor", actions.doctor(process.cwd(), args.profile));
+        exitCode(await run("doctor", actions.doctor(process.cwd(), args.profile)));
       }),
 );

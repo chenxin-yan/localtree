@@ -1,4 +1,4 @@
-import { defineCommand } from "@crustjs/core";
+import { defineCommand } from "crustjs";
 
 async function show({ stdout }: { stdout: (text: string) => void }, names?: ReadonlyArray<string>) {
   const { Effect } = await import("effect");
@@ -21,17 +21,13 @@ export default defineCommand(
   },
   (command) =>
     command
-      .add(
-        defineCommand("list", { description: "List available guides" }, (sub) =>
-          sub.action((context) => show(context)),
-        ),
+      .command("list", { description: "List available guides" }, (sub) =>
+        sub.action((context) => show(context)),
       )
-      .add(
-        defineCommand("get", { description: "Print one or more guides as Markdown" }, (sub) =>
-          sub
-            .args({ name: "name", type: "string", required: true, variadic: true })
-            .action((context) => show(context, context.args.name)),
-        ),
+      .command("get", { description: "Print one or more guides as Markdown" }, (sub) =>
+        sub
+          .args({ name: "name", type: "string", required: true, variadic: true })
+          .action((context) => show(context, context.args.name)),
       )
       .action((context) => show(context)),
 );

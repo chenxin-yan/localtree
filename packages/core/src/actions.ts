@@ -86,38 +86,43 @@ const passthrough = Effect.fn("Actions.passthrough")(function* (
   cwd: string,
   command: Array<string>,
   env: Record<string, string>,
+  signal: AbortSignal,
 ) {
-  const watcher = yield* signals;
   // Forward arguments unchanged. Only an explicit shell should interpret them.
-  const result = yield* io((signal) =>
+  const result = yield* io((interruption) =>
     run(command, {
       cwd,
       env,
       shouldInherit: true,
-      signal: AbortSignal.any([signal, watcher.signal]),
+      signal: AbortSignal.any([signal, interruption]),
     }),
   );
   return result.code;
 });
 
-export const exec = Effect.fn("Actions.exec")(function* (cwd: string, command: Array<string>) {
+export const exec = Effect.fn("Actions.exec")(function* (
+  cwd: string,
+  command: Array<string>,
+  signal: AbortSignal,
+) {
   if (!command.length) {
     return yield* Effect.fail(new Error("Usage: localtree exec <command...>"));
   }
   const store = yield* open(cwd);
   const session = yield* io(() => store.running());
-  return yield* passthrough(cwd, command, sessionEnvironment(session));
+  return yield* passthrough(cwd, command, sessionEnvironment(session), signal);
 });
 
 export const script = Effect.fn("Actions.script")(function* (
   cwd: string,
   target: Array<string>,
   args: Array<string>,
+  signal: AbortSignal,
 ) {
   const store = yield* open(cwd);
   const session = yield* io(() => store.running());
   const task = yield* io(() => packageScript(session, target, args));
-  return yield* passthrough(task.cwd, task.command, task.env);
+  return yield* passthrough(task.cwd, task.command, task.env, signal);
 });
 
 export const status = Effect.fn("Actions.status")(function* (cwd: string, detachedPid?: number) {

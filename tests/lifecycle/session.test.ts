@@ -7,7 +7,13 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { Api } from "@tests/api/fixture";
 import { writeExecutable } from "@tests/helpers";
-import { createFixture, launch, stopOwner, waitUntil } from "@tests/lifecycle/fixture";
+import {
+  createFixture,
+  launch,
+  sleepCommand,
+  stopOwner,
+  waitUntil,
+} from "@tests/lifecycle/fixture";
 import { inspectStatus } from "@tests/lifecycle/status";
 
 describe("lifecycle", () => {
@@ -59,6 +65,26 @@ describe("lifecycle", () => {
     });
     await expect(f.store.read()).resolves.toBeUndefined();
   }, 25_000);
+
+  it.skipIf(process.platform === "win32")(
+    "does not launch exec after SIGTERM during session lookup",
+    async () => {
+      const f = await createFixture({ run: sleepCommand(60) });
+      vi.stubEnv("LOCALTREE_STATE_DIR", f.state);
+      await new Api.Localtree(f.root).run(async () => {
+        await writeExecutable(
+          f.bin,
+          "git",
+          `process.kill(process.ppid, "SIGTERM");
+        console.log(process.cwd());
+        console.log(".git");
+        console.log(".git");`,
+        );
+        const result = await launch(f.root, f.env, ["exec", "node", "-p", "'launched'"]).done;
+        expect(result).toStrictEqual({ code: 143, output: "" });
+      });
+    },
+  );
 
   it("starts, rejects duplicates, reuses exact values for exec, and reports status", async () => {
     const f = await createFixture();

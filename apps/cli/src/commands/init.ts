@@ -1,24 +1,24 @@
-import { defineCommand } from "@crustjs/core";
+import { defineCommand } from "crustjs";
 
 export default defineCommand(
   "init",
   { description: "Discover applications and suggest a worktree configuration" },
   (command) =>
     command
-      .flags(
-        {
-          name: "json",
+      .flags({
+        json: {
           type: "boolean",
+          negatable: true,
           description: "Print suggested configuration without writing files",
         },
-        {
-          name: "yes",
+        yes: {
           short: "y",
           type: "boolean",
+          negatable: true,
           description: "Save new settings without prompting",
         },
-      )
-      .action(async ({ flags, stdout }) => {
+      })
+      .action(async ({ flags, stdout, stderr, signal, exitCode }) => {
         const { Effect } = await import("effect");
         const { Init } = await import("@localtree/core/init");
         const { confirm, isTTY } = await import("@clack/prompts");
@@ -39,6 +39,7 @@ export default defineCommand(
               (yield* Effect.promise(() => confirm({ message: `Save ${Init.filename}?` }))) ===
                 true);
           if (save) {
+            signal.throwIfAborted();
             yield* Init.save(root, config);
             ui.end(`Created ${Init.filename}. Run localtree doctor to check the settings.`);
           } else {
@@ -49,12 +50,12 @@ export default defineCommand(
           action.pipe(
             Effect.catch((error) =>
               Effect.sync(() => {
-                process.exitCode = 1;
+                exitCode(1);
                 if (ui) {
                   ui.error(error.message);
                   ui.end("Setup stopped.", "error");
                 } else {
-                  process.stderr.write(`${error.message}\n`);
+                  stderr(error.message);
                 }
               }),
             ),

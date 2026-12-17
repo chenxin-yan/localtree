@@ -25,7 +25,7 @@ export async function run(
   const passthrough = command === "logs" || command === "exec" || command === "run";
   const ui = passthrough ? Silent : createUI(command, verbose);
   const program = action.pipe(Effect.scoped, Effect.provideService(Terminal, ui));
-  process.exitCode = await Effect.runPromise(
+  return await Effect.runPromise(
     passthrough
       ? program
       : program.pipe(

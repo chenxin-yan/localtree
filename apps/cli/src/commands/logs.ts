@@ -1,4 +1,4 @@
-import { defineCommand } from "@crustjs/core";
+import { defineCommand } from "crustjs";
 
 export default defineCommand(
   "logs",
@@ -6,8 +6,8 @@ export default defineCommand(
   (command) =>
     command
       .args({ name: "service", type: "string", description: "Show one service’s output" })
-      .action(async ({ args }) => {
+      .action(async ({ args, exitCode }) => {
         const { actions, run } = await import("@localtree/cli/run");
-        await run("logs", actions.logs(process.cwd(), args.service));
+        exitCode(await run("logs", actions.logs(process.cwd(), args.service)));
       }),
 );

@@ -1,11 +1,11 @@
-import { defineCommand } from "@crustjs/core";
+import { defineCommand } from "crustjs";
 
 export default defineCommand(
   "status",
   { description: "Show this worktree’s session and application URLs" },
   (command) =>
-    command.action(async () => {
+    command.action(async ({ exitCode }) => {
       const { actions, run } = await import("@localtree/cli/run");
-      await run("status", actions.status(process.cwd()));
+      exitCode(await run("status", actions.status(process.cwd())));
     }),
 );
